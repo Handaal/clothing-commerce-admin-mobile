@@ -8,8 +8,8 @@ Expo / React Native management app for a business's authorized owners and manage
 owns all business rules, authorization, and persistence. This app uses the packed SDK; it is not
 a cashier/POS, shopping app, platform super-admin, or visual website layout builder.
 
-**Current local baseline: 2026-12-08, SDK 0.69.0.** Work through SDK 0.68.0 is pushed on
-`feat/mobile-ui-refresh-sdk-0.19` (open PR #24); the 0.69.0 cash drawer report is not committed yet.
+**Current local baseline: 2026-12-08, SDK 0.69.0.** Work through SDK 0.69.0 is pushed on
+`feat/mobile-ui-refresh-sdk-0.19` (open PR #24), including the 0.69.0 cash drawer report.
 New collaborators: read the API repository's
 [hand-over guide](https://github.com/Handaal/clothing-commerce-api/blob/feat/pos-pin-provider/docs/platform/handover.md) first. [Current client work](docs/current-client-work.md) describes the recent UI,
 workflows, source locations, tests, and known issues. The API repository's

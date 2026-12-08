@@ -2,7 +2,7 @@
 
 This guide describes the local SDK `0.69.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
 map; API-owned money, lifecycle, and reporting definitions remain in the API repository.
-Work through SDK 0.68.0 is pushed (open PR #24); nothing is merged or released.
+Work through SDK 0.69.0 is pushed (open PR #24); nothing is merged or released.
 
 ## Home, search, and attention signals
 
