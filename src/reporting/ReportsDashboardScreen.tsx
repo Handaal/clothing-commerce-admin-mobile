@@ -31,6 +31,7 @@ export interface ReportsDashboardScreenProps {
   onOpen: (
     report:
       | "daily"
+      | "drawer"
       | "sales"
       | "products"
       | "profitability"
@@ -107,6 +108,7 @@ type ReportKey = Parameters<ReportsDashboardScreenProps["onOpen"]>[0];
 
 const REPORT_TILES: readonly { key: ReportKey; nameKey: MessageKey; icon: AppIconName }[] = [
   { key: "daily", nameKey: "reportName.daily", icon: "calendar-today" },
+  { key: "drawer", nameKey: "reportName.drawer", icon: "cash-register" },
   { key: "sales", nameKey: "reportName.sales", icon: "chart-line" },
   { key: "products", nameKey: "reportName.products", icon: "hanger" },
   { key: "profitability", nameKey: "reportName.profitability", icon: "cash-plus" },

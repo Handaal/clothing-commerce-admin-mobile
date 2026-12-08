@@ -215,6 +215,14 @@ export function fakeReportingAdapter(overrides: Partial<ReportingAdapter> = {}):
       } as never,
       days: [],
     }),
+    getCashShifts: async () => ({
+      period: {
+        timezone: "UTC",
+        fromInclusive: "2026-09-20T00:00:00.000Z",
+        toExclusive: "2026-09-21T00:00:00.000Z",
+      },
+      shifts: [],
+    }),
     getProfitability: async (): Promise<ProfitabilityReport> => ({
       items: {
         items: [

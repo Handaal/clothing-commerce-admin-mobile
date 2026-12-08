@@ -24,7 +24,7 @@
     "@expo/dom-webview": "~58.0.2",
     "@expo/metro-runtime": "~58.0.18",
     "@expo/vector-icons": "^15.0.2",
-    "@shifted/clothing-commerce-sdk": "file:vendor/shifted-clothing-commerce-sdk-0.68.0.tgz",
+    "@shifted/clothing-commerce-sdk": "file:vendor/shifted-clothing-commerce-sdk-0.69.0.tgz",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",

@@ -8,8 +8,10 @@ Expo / React Native management app for a business's authorized owners and manage
 owns all business rules, authorization, and persistence. This app uses the packed SDK; it is not
 a cashier/POS, shopping app, platform super-admin, or visual website layout builder.
 
-**Current local baseline: 2026-12-07, SDK 0.68.0.** Substantial work after the November 26 commit
-is uncommitted. [Current client work](docs/current-client-work.md) describes the recent UI,
+**Current local baseline: 2026-12-08, SDK 0.69.0.** Work through SDK 0.68.0 is pushed on
+`feat/mobile-ui-refresh-sdk-0.19` (open PR #24); the 0.69.0 cash drawer report is not committed yet.
+New collaborators: read the API repository's
+[hand-over guide](https://github.com/Handaal/clothing-commerce-api/blob/feat/pos-pin-provider/docs/platform/handover.md) first. [Current client work](docs/current-client-work.md) describes the recent UI,
 workflows, source locations, tests, and known issues. The API repository's
 `docs/platform/current-v1-state.md` and `docs/platform/recent-work.md` are the cross-repository
 implementation snapshot. [Earlier delivery notes](docs/history/readme-before-2026-12-02.md)
@@ -28,7 +30,7 @@ preserve historical phase scope; their old deferrals and SDK pins are not curren
 | Suppliers       | Supplier records, receipts/purchases, money owed, payments and follow-up                                 |
 | Staff           | Staff without sign-in or POS PIN accounts, compensation, role/scope assignment, attendance/payroll       |
 | Website         | Catalog publication, sales/promotions, hero product/images, site text, delivery, requests and sign-ups   |
-| Reporting       | Summary/domain reports, profitability, insights, sales per day and supported CSV exports                 |
+| Reporting       | Summary/domain reports, profitability, insights, sales per day, cash drawer by shift and CSV exports     |
 | Settings        | Existing business/brand/branch/location/register, return/storefront and device configuration             |
 
 Mutations are capability-gated UX and always reauthorized by the server. A read-only account keeps
@@ -46,13 +48,13 @@ selects/revalidates the business, loads `getContext`, and supplies a stable tena
 No client visibility check replaces API authorization, and no server secret or direct Supabase
 business-table access belongs in this repository.
 
-- SDK: `file:vendor/shifted-clothing-commerce-sdk-0.68.0.tgz`.
+- SDK: `file:vendor/shifted-clothing-commerce-sdk-0.69.0.tgz`.
 - The exact SHA-256 is frozen in `src/sdk-artifact.test.ts` and verified against the vendored file.
 - `src/sdk-artifact.test.ts` checks the pinned artifact. A standalone checkout installs without
   importing a sibling API source tree.
 
 ```powershell
-Get-FileHash vendor/shifted-clothing-commerce-sdk-0.68.0.tgz -Algorithm SHA256
+Get-FileHash vendor/shifted-clothing-commerce-sdk-0.69.0.tgz -Algorithm SHA256
 ```
 
 ## Configuration and startup

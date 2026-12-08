@@ -1,8 +1,8 @@
-# Current mobile work — December 2, 2026
+# Current mobile work — December 8, 2026
 
-This guide describes the local SDK `0.61.0` app. [README](../README.md) is the startup and capability
+This guide describes the local SDK `0.69.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
 map; API-owned money, lifecycle, and reporting definitions remain in the API repository.
-Changes after the reviewed November 26 HEAD are not asserted to be released or merged.
+Work through SDK 0.68.0 is pushed (open PR #24); nothing is merged or released.
 
 ## Home, search, and attention signals
 
@@ -115,3 +115,13 @@ Settings › Receipt (`src/settings/ReceiptForm.tsx`, `ReceiptPreview.tsx`) edit
 design with a live preview; printers are connected on each till. Online orders need Confirm with the
 customer before they can ship. Lists and Home figures use `useAsync(load, { live: true })`, which rereads
 quietly on return to the app, after writes and every two minutes. Never use `live` for a form.
+
+## Cash drawer report (SDK 0.69.0, December 8)
+
+Reports → Cash drawer (`src/reporting/CashDrawerScreen.tsx`, route `app/reports/drawer.tsx`) lists every
+till shift started in the period from `getCashShiftReport`: who started and ended it, the cash counted at
+the start and end, what should have been in the drawer (start + cash sales + cash paid on customer
+balances − cash given back for returns), and Matches / Over by / Short by / Not counted / Still open,
+with totals short and over. Tap a shift for the breakdown and the closing note. The counting itself
+happens on the POS; this app only reads. Needs `reports.read` and API migration
+`20261208120000_pos_cash_shifts.sql`.

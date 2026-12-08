@@ -1,4 +1,5 @@
 import type {
+  CashShiftReportResponse,
   DailySalesReportResponse,
   InventoryReportItem,
   ProductReportItem,
@@ -57,6 +58,8 @@ export interface ReportingAdapter {
   getProfitability(query: { cursor?: string }): Promise<ProfitabilityReport>;
   /** SDK 0.59: one row per day of the period (every day present). */
   getDailySales(query: ReportQuery): Promise<DailySalesReportResponse>;
+  /** SDK 0.69: every till shift started in the period, with expected vs counted cash. */
+  getCashShifts(query: ReportQuery): Promise<CashShiftReportResponse>;
   exportReport(query: ReportExportRequest): Promise<ReportExportDocument>;
 }
 
@@ -289,6 +292,10 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
 
     async getDailySales(query) {
       return client.getDailySalesReport(reportPeriodQuery(query.range));
+    },
+
+    async getCashShifts(query) {
+      return client.getCashShiftReport(reportPeriodQuery(query.range));
     },
 
     async getProfitability(query) {
