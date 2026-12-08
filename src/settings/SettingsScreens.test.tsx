@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { ApiHttpError } from "@shifted/clothing-commerce-sdk";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "../ui/Toast";
 import { BrandForm, CommerceForm, RegisterForm } from "./SettingsForms";
 import {
   BranchFormScreen,
@@ -95,7 +96,7 @@ describe("Phase 2R Settings preparation", () => {
       <BusinessSettingsScreen adapter={fakeSettingsAdapter()} canRead canManage onBack={noop} />,
     );
     expect(await screen.findByTestId("business-display-name")).toBeTruthy();
-    expect(screen.getByText("Business link name · can't be changed")).toBeTruthy();
+    expect(screen.getByText("Business short name · can't be changed")).toBeTruthy();
     expect(screen.getByText("acme-apparel")).toBeTruthy();
     expect(screen.getByTestId("business-currency-warning")).toBeTruthy();
   });
@@ -240,7 +241,7 @@ describe("Phase 2R Settings preparation", () => {
     render(
       <CommerceSettingsScreen adapter={fakeSettingsAdapter()} canRead canManage onBack={noop} />,
     );
-    expect(await screen.findByText("Storefront")).toBeTruthy();
+    expect(await screen.findByText("Website")).toBeTruthy();
     expect(screen.getByTestId("storefront-cod-yes")).toBeTruthy();
     expect(screen.getByText("Returns")).toBeTruthy();
     expect(screen.getByTestId("returns-window")).toBeTruthy();
@@ -271,15 +272,34 @@ describe("Phase 2R Settings preparation", () => {
     expect(await screen.findByTestId("settings-save-error-historical-lock")).toBeTruthy();
   });
 
-  it("renders receipt identity/footer and a fixed preview without a designer", async () => {
+  it("edits the receipt with a live preview and saves the whole design", async () => {
+    const adapter = fakeSettingsAdapter();
+    const updateReceipt = vi.spyOn(adapter, "updateReceipt");
     render(
-      <ReceiptSettingsScreen adapter={fakeSettingsAdapter()} canRead canManage onBack={noop} />,
+      <ToastProvider>
+        <ReceiptSettingsScreen adapter={adapter} canRead canManage onBack={noop} />
+      </ToastProvider>,
     );
-    expect(await screen.findByTestId("receipt-business-name")).toBeTruthy();
-    expect(screen.getByTestId("receipt-footer")).toBeTruthy();
-    expect(screen.getByTestId("receipt-preview")).toBeTruthy();
-    expect(screen.queryByText(/drag\/drop/i)).toBeNull();
-    expect(screen.queryByText(/HTML template/i)).toBeNull();
+    const preview = await screen.findByTestId("receipt-preview");
+    // The old branch footer is picked up as the bottom line.
+    expect(within(preview).getByText("Thank you")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("receipt-footerNote"), {
+      target: { value: "Exchange within 14 days" },
+    });
+    expect(within(preview).getByText("Exchange within 14 days")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("receipt-showBarcode"));
+    expect(screen.queryByTestId("receipt-preview-barcode")).toBeNull();
+    fireEvent.click(screen.getByTestId("save-receipt"));
+    await waitFor(() =>
+      expect(updateReceipt).toHaveBeenCalledWith(
+        expect.objectContaining({
+          design: expect.objectContaining({
+            footerNote: "Exchange within 14 days",
+            showBarcode: false,
+          }),
+        }),
+      ),
+    );
   });
 
   it("covers access-denied, unavailable, loading, empty, and error states", async () => {

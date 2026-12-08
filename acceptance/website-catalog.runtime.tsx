@@ -11,14 +11,11 @@ import { createMemoryTenantStorage } from "../src/tenant/storage";
 // loopback API: rename a collection (name, web address, description) and edit a product's photos
 // (description, main photo, order). Run by website-site-text-acceptance.mjs after the API suite, which
 // leaves a "Summer Edit 26" collection and a product with two photos.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "runtime-user",
-    sessionId: "runtime-session",
-    getToken: async () => process.env.ONLINE_TEST_TOKEN,
-    signOut: async () => {},
+vi.mock("../src/auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => process.env.ONLINE_TEST_TOKEN ?? null,
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => globalThis.crypto.randomUUID() }));

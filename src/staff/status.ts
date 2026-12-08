@@ -109,8 +109,6 @@ export function staffStatusFilterLabel(filter: StaffStatusFilter): string {
   switch (filter) {
     case "all":
       return t("staffFilter.all");
-    case "invited":
-      return t("staffFilter.invited");
     case "active":
       return t("staffFilter.active");
     case "suspended":

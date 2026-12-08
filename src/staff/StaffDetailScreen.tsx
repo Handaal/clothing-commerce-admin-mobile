@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 
+import { statusLabel } from "../ui/status";
 import { useI18n } from "../i18n";
+import { formatDateTime } from "../i18n/format-date";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { errorHeading, isRetryable } from "../products/display";
 import {
@@ -195,16 +197,17 @@ function StaffDetailContent({
 
       <Eyebrow>{t("staffDetail.identity")}</Eyebrow>
       <InfoRow label={t("staffDetail.name")} value={staff.identity.displayName} />
-      {staff.identity.primaryEmail ? (
-        <InfoRow label={t("staff.email")} value={staff.identity.primaryEmail} />
-      ) : null}
       {staff.identity.identityStatus ? (
-        <InfoRow label={t("staffDetail.identityStatus")} value={staff.identity.identityStatus} />
+        <InfoRow
+          label={t("staffDetail.identityStatus")}
+          value={statusLabel(staff.identity.identityStatus, t)}
+        />
       ) : null}
-      <InfoRow label={t("staffDetail.membershipId")} value={staff.membershipId} />
-      {staff.createdAt ? <InfoRow label={t("staffDetail.added")} value={staff.createdAt} /> : null}
+      {staff.createdAt ? (
+        <InfoRow label={t("staffDetail.added")} value={formatDateTime(staff.createdAt)} />
+      ) : null}
       {staff.updatedAt ? (
-        <InfoRow label={t("staffDetail.updated")} value={staff.updatedAt} />
+        <InfoRow label={t("staffDetail.updated")} value={formatDateTime(staff.updatedAt)} />
       ) : null}
       <Divider />
 

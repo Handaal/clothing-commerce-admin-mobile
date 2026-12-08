@@ -24,9 +24,13 @@ import {
   ReadOnlyChip,
 } from "../ui/components";
 import { t, useI18n } from "../i18n";
+import { DateTimeField } from "../ui/DatePicker";
+import { parseDateTime } from "../ui/date-picker-model";
 import type { AppIconName } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
 import { useMutation } from "../ui/useMutation";
+import { ConflictNotice, conflictToast } from "../merchandising/ConflictNotice";
+import { findOfferConflicts, type Conflict } from "../merchandising/conflicts";
 import type { PromotionClient } from "./client";
 import { activationLabel, channelLabel, targetTypeLabel } from "./display";
 import {
@@ -77,6 +81,8 @@ export function PromotionForm({
     initial ? promotionDetailToForm(initial) : { ...EMPTY_PROMOTION_FORM },
   );
   const [errors, setErrors] = useState<PromotionFormErrors>({});
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [checking, setChecking] = useState(false);
   const toast = useToast();
   const { t } = useI18n();
   const producer = useCallback(
@@ -178,15 +184,44 @@ export function PromotionForm({
   function update<K extends keyof PromotionFormState>(key: K, value: PromotionFormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+    setConflicts([]);
   }
 
-  function submit() {
+  async function submit(overlapAccepted = false) {
     const nextErrors = validatePromotionForm(form, mode, { requireInitialCode: needsFirstCode });
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) {
       toast.error(t("common.fixHighlightedSave"));
       return;
     }
+    const request = buildCreatePromotionRequest(form);
+    const willBeActive =
+      mode === "create" ? form.status === "active" : initial?.status === "active";
+    if (!overlapAccepted && willBeActive) {
+      setChecking(true);
+      try {
+        const found = await findOfferConflicts(client, {
+          id: initial?.id,
+          channel: request.channel ?? null,
+          brandId: request.brandId ?? null,
+          branchId: request.branchId ?? null,
+          startsAt: request.startsAt ?? null,
+          endsAt: request.endsAt ?? null,
+          targetType: request.targetType,
+          targets: request.targets ?? [],
+        });
+        if (found.length > 0) {
+          setConflicts(found);
+          toast.warning(conflictToast("offer", t), { title: t("conflict.offerTitle") });
+          return;
+        }
+      } catch {
+        // The overlap check is advisory: if it can't run, save as before.
+      } finally {
+        setChecking(false);
+      }
+    }
+    setConflicts([]);
     mutation.submit(
       mode === "create"
         ? { kind: "create", request: buildCreatePromotionRequest(form) }
@@ -443,19 +478,24 @@ export function PromotionForm({
       </Section>
 
       <Section title={t("promoForm.sectionSchedule")} icon="calendar-clock-outline">
-        <TextField
+        <DateTimeField
           label={t("promoForm.startsAt")}
           value={form.startsAt}
-          onChangeText={(value) => update("startsAt", value)}
-          placeholder="2026-10-01T09:00:00+02:00"
+          onChange={(value) => update("startsAt", value)}
+          defaultTime={{ hour: 0, minute: 0 }}
+          placeholder={t("datePicker.startsNow")}
+          clearable
           testID="promotion-starts-at"
         />
         <FieldError value={errors.startsAt} />
-        <TextField
+        <DateTimeField
           label={t("promoForm.endsAt")}
           value={form.endsAt}
-          onChangeText={(value) => update("endsAt", value)}
-          placeholder="2026-10-31T23:59:00+02:00"
+          onChange={(value) => update("endsAt", value)}
+          defaultTime={{ hour: 23, minute: 59 }}
+          minDay={parseDateTime(form.startsAt)?.day}
+          placeholder={t("datePicker.noEnd")}
+          clearable
           testID="promotion-ends-at"
         />
         <FieldError value={errors.endsAt} />
@@ -502,9 +542,17 @@ export function PromotionForm({
           }
         />
       ) : null}
+      <ConflictNotice
+        kind="offer"
+        conflicts={conflicts}
+        proceedLabel={t("conflict.saveAnyway")}
+        disabled={mutation.state.status === "submitting"}
+        onProceed={() => void submit(true)}
+        testID="promotion-conflict"
+      />
       <PrimaryButton
         label={
-          mutation.state.status === "submitting"
+          mutation.state.status === "submitting" || checking
             ? t("common.saving")
             : mode === "create"
               ? t("promoForm.createTitle")
@@ -512,8 +560,8 @@ export function PromotionForm({
         }
         testID="promotion-submit"
         icon={mode === "create" ? "ticket-confirmation-outline" : "content-save-outline"}
-        disabled={mutation.state.status === "submitting"}
-        onPress={submit}
+        disabled={mutation.state.status === "submitting" || checking}
+        onPress={() => void submit()}
       />
     </ScrollScreen>
   );

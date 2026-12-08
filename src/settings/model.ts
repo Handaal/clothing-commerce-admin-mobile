@@ -1,3 +1,5 @@
+import type { ReceiptDesign } from "@shifted/clothing-commerce-sdk";
+
 export type SettingsStatus = "active" | "inactive" | "archived";
 
 export interface BusinessSettings {
@@ -130,6 +132,8 @@ export interface StorefrontSettings {
   fulfillmentInventoryLocationId: string;
   currency: string;
   codEnabled: boolean;
+  /** SDK 0.68: the brand the website sells under (its delivery fees and COD are the live ones). */
+  isWebsiteBrand?: boolean;
 }
 
 export interface ReturnsSettings {
@@ -146,20 +150,22 @@ export interface CommerceSettings {
   returns: ReturnsSettings;
 }
 
+/** The business-wide receipt design plus the details of one branch, for the preview. */
 export interface ReceiptSettings {
-  businessDisplayName: string;
-  legalName: string;
+  design: ReceiptDesign;
   taxIdentifier: string;
+  businessName: string;
   branchId: string | null;
-  branchAddressLine1: string;
-  branchAddressLine2: string;
-  branchCity: string;
-  branchRegion: string;
-  branchPostalCode: string;
-  branchCountryCode: string;
-  branchContactEmail: string;
-  branchContactPhone: string;
-  footer: string;
+  branchName: string;
+  addressLines: string[];
+  phone: string;
+  /** The branch footer from before SDK 0.66; printed only while the design has no bottom line. */
+  branchFooter: string;
+}
+
+export interface ReceiptSettingsDraft {
+  design: ReceiptDesign;
+  taxIdentifier: string;
 }
 
 export interface SettingsOption {

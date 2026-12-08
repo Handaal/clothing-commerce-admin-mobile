@@ -17,6 +17,9 @@ vi.mock("expo-router", () => ({
   usePathname: () => mocks.pathname,
 }));
 vi.mock("../session/SessionProvider", () => ({ useSession: () => ({ state: mocks.state }) }));
+vi.mock("../ui/SignInScreen", () => ({
+  NoAccessScreen: () => <Text testID="no-access">No business</Text>,
+}));
 
 import { ManagementShell } from "./ManagementShell";
 
@@ -46,6 +49,14 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("ManagementShell", () => {
+  it("says the account has no business instead of an authenticated deep link with no business", () => {
+    mocks.state = { phase: "no-access" };
+    mocks.pathname = "/settings/brands";
+    renderShell();
+    expect(screen.getByTestId("no-access")).toBeTruthy();
+    expect(screen.queryByTestId("screen-content")).toBeNull();
+    expect(screen.queryByTestId("nav-dashboard")).toBeNull();
+  });
   it("renders only the children with no navigation until the session is ready", () => {
     mocks.state = { phase: "bootstrapping" } as SessionState;
     renderShell();

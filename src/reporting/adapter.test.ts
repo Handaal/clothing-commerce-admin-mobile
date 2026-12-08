@@ -62,7 +62,9 @@ function clientFixture() {
               netSalesMinor: 10_000,
               orderCount: 4,
               ...(view === "channel" ? { channel: "online" } : {}),
-              ...(view === "brand" ? { brandId: "brand-1", brandName: "North Star" } : {}),
+              ...(view === "brand"
+                ? { brandId: "brand-1", brandName: "North Star", itemsSold: 7 }
+                : {}),
               ...(view === "pos_branch" ? { branchId: "branch-1", branchName: "Downtown" } : {}),
               ...(view === "pos_register"
                 ? { registerId: "register-1", registerName: "Register 1" }
@@ -248,6 +250,11 @@ describe("SDK 0.13.1 reporting adapter", () => {
     });
     expect(result.topProducts[0]?.productName).toBe("Linen Shirt");
     expect(result.noSalesWithCurrentStock[0]?.currentOnHand).toBe(9);
+    // Counted per product (Home says "N stocked products"), and flagged when there are more than read.
+    expect(methods.getProductsReport).toHaveBeenCalledWith(
+      expect.objectContaining({ level: "product", view: "no_sales_with_current_stock" }),
+    );
+    expect(result.noSalesHasMore).toBe(true);
     expect(methods.getReportSummary).toHaveBeenCalledWith({
       startDate: "2026-09-01",
       endDate: "2026-09-30",
@@ -273,6 +280,14 @@ describe("SDK 0.13.1 reporting adapter", () => {
       id: "branch-1",
       label: "Downtown",
     });
+    expect((await adapter.getSales(query, "brand")).currencies[0]?.rows[0]).toMatchObject({
+      id: "brand-1",
+      label: "North Star",
+      itemsSold: 7,
+    });
+    expect((await adapter.getSales(query, "channel")).currencies[0]?.rows[0]).not.toHaveProperty(
+      "itemsSold",
+    );
     expect(methods.getSalesReport).toHaveBeenCalledWith(
       expect.objectContaining({ view: "pos_branch" }),
     );

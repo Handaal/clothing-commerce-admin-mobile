@@ -1,78 +1,91 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 
+import type {
+  AssignableStaffRole,
+  AssignableStaffScope,
+  TenantCommerceClient,
+} from "@shifted/clothing-commerce-sdk";
+import { ApiHttpError } from "@shifted/clothing-commerce-sdk";
+
+import { parseMoneyInput } from "../attendance/model";
+import { OPERATING_CURRENCY } from "../commerce/currency";
 import { useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
-import { errorHeading, isRetryable } from "../products/display";
 import {
   Body,
   Divider,
-  Eyebrow,
-  InfoRow,
-  LoadingBlock,
+  Notice,
+  NumberField,
   PageHeader,
   PrimaryButton,
   ScrollScreen,
-  TextButton,
-  Title,
+  SelectField,
+  TextField,
 } from "../ui/components";
 import { useToast } from "../ui/Toast";
-import { useAsync } from "../ui/useAsync";
-import { useMutation } from "../ui/useMutation";
-import { AccessScopeSelector } from "./AccessScopeSelector";
-import type { StaffAdapter } from "./adapter";
-import type {
-  AccessScopeOption,
-  AddStaffInput,
-  EligibleIdentity,
-  RoleOption,
-  RoleScopeAssignmentInput,
-  StaffDetail,
-} from "./model";
-import { isAddStaffComplete } from "./model";
-import { EligibleIdentityLookup } from "./EligibleIdentityLookup";
-import { RoleSelector } from "./RoleSelector";
-import { accessScopeTargetLines } from "./scopes";
+import { isPosPinFormat } from "./team-account";
 import { StaffUnavailable } from "./StaffUnavailable";
-import { describeStaffWriteError } from "./write-errors";
+
+export type AddStaffClient = Pick<
+  TenantCommerceClient,
+  | "createStaffWithoutLogin"
+  | "createPosLogin"
+  | "updateStaffProfile"
+  | "setCompensation"
+  | "listAssignableStaffRoles"
+  | "listAssignableStaffScopes"
+>;
 
 export interface AddStaffFlowProps {
-  adapter: StaffAdapter | null;
-  onCreated: (staff: StaffDetail) => void;
+  client: AddStaffClient | null;
+  onCreated: (membershipId: string) => void;
   onBack: () => void;
   generateIdempotencyKey?: IdempotencyKeyFactory;
 }
 
-type Step = "identity" | "role" | "scope" | "review";
+export type StaffKind = "staff" | "pos";
+type PosRole = "admin" | "cashier";
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,30}$/;
 
-interface Selection {
-  identity: EligibleIdentity | null;
-  roleId: string | null;
-  scopeId: string | null;
+/** POS admins get the role that can manage staff; cashiers the narrowest role that grants POS access. */
+export function pickRoleFor(
+  posRole: PosRole,
+  roles: readonly AssignableStaffRole[],
+): AssignableStaffRole | null {
+  const hasPos = (role: AssignableStaffRole) =>
+    role.permissionKeys.some((k) => k.startsWith("pos."));
+  const manages = (role: AssignableStaffRole) => role.permissionKeys.includes("staff.manage");
+  if (posRole === "admin") return roles.find(manages) ?? roles.find(hasPos) ?? roles[0] ?? null;
+  return (
+    roles.find((role) => hasPos(role) && !manages(role)) ?? roles.find(hasPos) ?? roles[0] ?? null
+  );
 }
 
-interface Assignables {
-  roles: RoleOption[];
-  scopes: AccessScopeOption[];
+export function pickTenantScope(
+  scopes: readonly AssignableStaffScope[],
+): AssignableStaffScope | null {
+  return scopes.find((scope) => scope.scopeMode === "tenant") ?? scopes[0] ?? null;
 }
 
 /**
- * The Add-Staff workflow: link an EXISTING identity to the tenant with an initial Role + AccessScope.
+ * Add a staff member. There are exactly TWO kinds of staff, and neither has an email:
  *
- * Business decision (V1): Add-Staff = link an existing provisioned identity — no Clerk invitation, no
- * email send, no passwords. The four steps are (1) find an eligible account by its EXACT email and
- * confirm it, (2) choose an initial role, (3) choose an EXISTING access scope, (4) review and create the
- * membership. Identity discovery is an exact-email lookup, never a directory browse. Assignable roles
- * and scopes are adapter-driven; there is NO fake success — `onCreated` fires only with the adapter's
- * real response. With no adapter (Staff SDK not integrated) it shows the unavailable state.
+ * - **Staff (no sign-in)** — `createStaffWithoutLogin`. Exists so the person can be clocked in/out and paid.
+ * - **POS sign-in account** — `createPosLogin`: username + numeric PIN on the POS. The API role/scope binding
+ *   is chosen automatically from the POS role (admin → staff-managing role, cashier → POS role; tenant scope).
+ *
+ * Every new member gets a monthly salary in the same pass (`setCompensation`, normal hours 0 = store default)
+ * so they appear in payroll immediately. Each step has its own idempotency key and the created membership id
+ * is remembered, so a retry after a partial failure finishes the remaining steps without creating a duplicate.
  */
 export function AddStaffFlow({
-  adapter,
+  client,
   onCreated,
   onBack,
   generateIdempotencyKey,
 }: AddStaffFlowProps) {
-  if (!adapter) {
+  if (!client) {
     return (
       <ScrollScreen>
         <StaffUnavailable title="Add staff" onBack={onBack} />
@@ -80,397 +93,244 @@ export function AddStaffFlow({
     );
   }
   return (
-    <AddStaffContent
-      adapter={adapter}
+    <AddStaffForm
+      client={client}
       onCreated={onCreated}
       onBack={onBack}
-      generateIdempotencyKey={generateIdempotencyKey}
+      generateKey={generateIdempotencyKey ?? secureIdempotencyKey}
     />
   );
 }
 
-function AddStaffContent({
-  adapter,
+function AddStaffForm({
+  client,
   onCreated,
   onBack,
-  generateIdempotencyKey,
-}: AddStaffFlowProps & { adapter: StaffAdapter }) {
-  const generateKey = generateIdempotencyKey ?? secureIdempotencyKey;
+  generateKey,
+}: {
+  client: AddStaffClient;
+  onCreated: (membershipId: string) => void;
+  onBack: () => void;
+  generateKey: IdempotencyKeyFactory;
+}) {
   const { t } = useI18n();
-
-  const loadAssignables = useCallback(
-    async (): Promise<Assignables> => ({
-      roles: await adapter.listAssignableRoles(),
-      scopes: await adapter.listAssignableScopes(),
-    }),
-    [adapter],
-  );
-  const { state, reload } = useAsync<Assignables>(loadAssignables);
-
-  const [step, setStep] = useState<Step>("identity");
-  const [selection, setSelection] = useState<Selection>({
-    identity: null,
-    roleId: null,
-    scopeId: null,
-  });
-
-  // Add-Staff is two INDEPENDENT idempotency domains: create the membership, then assign role+scope. The
-  // created membership id and the intended initial assignment are held in refs (set in event handlers /
-  // effects, never during render) so a create success is never lost, the assign step reads the id without
-  // re-subscribing, and the create is never repeated on an assign retry.
-  const createdMembershipId = useRef<string | null>(null);
-  const pendingAssign = useRef<RoleScopeAssignmentInput | null>(null);
-
   const toast = useToast();
-  const createMutation = useMutation<string, StaffDetail>(
-    (identityId, key) => adapter.createStaffMembership(identityId, key),
-    generateKey,
-    {
-      onError: (error) => {
-        const described = describeStaffWriteError(error);
-        toast.error(described.message, { title: described.heading });
-      },
-    },
-  );
-  const assignMutation = useMutation<RoleScopeAssignmentInput, StaffDetail>(
-    (input, key) => {
-      const membershipId = createdMembershipId.current;
-      if (!membershipId) return Promise.reject(new Error("No membership to assign to"));
-      return adapter.assignRoleScope(membershipId, input, key);
-    },
-    generateKey,
-    {
-      onSuccess: (detail) =>
-        toast.success(`“${detail.identity.displayName}” was added to this business.`, {
-          title: "Staff added",
-        }),
-      onError: (error) => {
-        const described = describeStaffWriteError(error);
-        toast.error(described.message, { title: described.heading });
-      },
-    },
-  );
 
-  // Keep the latest assign trigger behind a ref (updated in an effect, not during render) so the
-  // create-success effect below can start the initial assignment without depending on the unstable
-  // mutation object.
-  const startAssign = useRef<(input: RoleScopeAssignmentInput) => void>(() => {});
-  useEffect(() => {
-    startAssign.current = (input) => assignMutation.submit(input);
-  });
+  const [kind, setKind] = useState<StaffKind>("staff");
+  const [name, setName] = useState("");
+  const [position, setPosition] = useState("");
+  const [phone, setPhone] = useState("");
+  const [username, setUsername] = useState("");
+  const [pin, setPin] = useState("");
+  const [posRole, setPosRole] = useState<PosRole>("cashier");
+  const [salary, setSalary] = useState("");
+  const [overtime, setOvertime] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // The membership once step 1 succeeds — derived straight from the create result (no extra state). On
-  // that success, kick off the initial assignment EXACTLY once (its own key). A later assign retry never
-  // re-runs this, and the create is never repeated.
-  const createData = createMutation.state.status === "success" ? createMutation.state.data : null;
-  useEffect(() => {
-    if (!createData || !pendingAssign.current) return;
-    createdMembershipId.current = createData.membershipId;
-    startAssign.current(pendingAssign.current);
-  }, [createData]);
+  const createKey = useRef<string>(generateKey());
+  const profileKey = useRef<string>(generateKey());
+  // The created membership id: once set, a retry only finishes the remaining steps (never re-creates).
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const created = createdId !== null;
 
-  // FINAL success: membership created AND initial role+scope assigned. Render the authoritative detail.
-  if (assignMutation.state.status === "success") {
-    const finalDetail = assignMutation.state.data;
-    return (
-      <ScrollScreen>
-        <PageHeader eyebrow={t("staff.eyebrow")} title={t("addStaff.addedTitle")} onBack={onBack} />
-        <Divider />
-        <Body>{t("addStaff.addedBody", { name: finalDetail.identity.displayName })}</Body>
-        <PrimaryButton
-          testID="add-staff-view"
-          label={t("addStaff.viewMember")}
-          onPress={() => onCreated(finalDetail)}
-        />
-        <TextButton label={t("addStaff.backToStaff")} onPress={onBack} />
-      </ScrollScreen>
-    );
+  function changeKind(next: StaffKind) {
+    if (created || next === kind) return;
+    createKey.current = generateKey();
+    setKind(next);
+    setError(null);
   }
 
-  // PARTIAL state: the membership exists but the initial assignment has not completed. The create is
-  // done and must NOT be repeated; the person exists with ZERO effective permissions until assigned.
-  const createdDetail = createData;
-  if (createdDetail) {
-    return (
-      <PartialAssignment
-        person={createdDetail.identity.displayName}
-        selectedRoleLabel={
-          (state.status === "success"
-            ? state.data.roles.find((role) => role.id === selection.roleId)?.label
-            : undefined) ?? null
+  async function submit() {
+    if (busy) return;
+    const displayName = name.trim();
+    const user = username.trim().toLowerCase();
+    if (displayName === "") return setError(t("addStaff.err.name"));
+    if (kind === "pos" && !created) {
+      if (!USERNAME_PATTERN.test(user)) return setError(t("posAccounts.err.username"));
+      if (!isPosPinFormat(pin)) return setError(t("posAccounts.err.pin"));
+    }
+    if (salary.trim() === "") return setError(t("addStaff.err.salary"));
+    const salaryParsed = parseMoneyInput(salary);
+    if (!salaryParsed.ok) return setError(salaryParsed.error);
+    const overtimeParsed =
+      overtime.trim() === "" ? ({ ok: true, amountMinor: 0 } as const) : parseMoneyInput(overtime);
+    if (!overtimeParsed.ok) return setError(overtimeParsed.error);
+
+    setBusy(true);
+    setError(null);
+    let membershipId = createdId;
+    try {
+      if (membershipId === null) {
+        if (kind === "staff") {
+          const member = await client.createStaffWithoutLogin({
+            idempotencyKey: createKey.current,
+            displayName,
+          });
+          membershipId = member.membershipId;
+        } else {
+          const [roles, scopes] = await Promise.all([
+            client.listAssignableStaffRoles({ limit: 100 }),
+            client.listAssignableStaffScopes({ limit: 100 }),
+          ]);
+          const role = pickRoleFor(posRole, roles.items);
+          const scope = pickTenantScope(scopes.items);
+          if (!role || !scope) {
+            setError(t("posAccounts.err.access"));
+            return;
+          }
+          const member = await client.createPosLogin({
+            idempotencyKey: createKey.current,
+            username: user,
+            pin,
+            displayName,
+            roleId: role.roleId,
+            accessScopeId: scope.accessScopeId,
+            posRole,
+            posPermissions: [],
+          });
+          membershipId = member.membershipId;
+          // The PIN has been sent once for server-side hashing; never keep it in memory longer than needed.
+          setPin("");
         }
-        selectedScopeLabel={
-          (state.status === "success"
-            ? state.data.scopes.find((scope) => scope.id === selection.scopeId)?.label
-            : undefined) ?? null
-        }
-        assignMutation={assignMutation}
-        onOpenStaff={() => onCreated(createdDetail)}
-        onBack={onBack}
-      />
-    );
+        setCreatedId(membershipId);
+      }
+      if (position.trim() !== "" || phone.trim() !== "") {
+        await client.updateStaffProfile({
+          idempotencyKey: profileKey.current,
+          membershipId,
+          displayName,
+          position: position.trim() || null,
+          phone: phone.trim() || null,
+        });
+      }
+      await client.setCompensation({
+        membershipId,
+        baseSalaryMinor: salaryParsed.amountMinor,
+        overtimeRateMinor: overtimeParsed.amountMinor,
+        normalHours: 0,
+        currency: OPERATING_CURRENCY,
+      });
+      toast.success(t("addStaff.addedBody", { name: displayName }), {
+        title: t("addStaff.addedTitle"),
+      });
+      onCreated(membershipId);
+    } catch (caught) {
+      const code = caught instanceof ApiHttpError ? caught.code : undefined;
+      const status = caught instanceof ApiHttpError ? caught.status : undefined;
+      if (membershipId === null) setPin("");
+      setError(
+        code === "USERNAME_TAKEN" || (status === 409 && kind === "pos" && membershipId === null)
+          ? t("posAccounts.err.taken")
+          : status === 403
+            ? t("posAccounts.err.denied")
+            : membershipId !== null
+              ? t("addStaff.err.partial")
+              : caught instanceof Error
+                ? caught.message
+                : t("addStaff.err.save"),
+      );
+    } finally {
+      setBusy(false);
+    }
   }
-
-  if (state.status === "loading") {
-    return (
-      <ScrollScreen>
-        <PageHeader eyebrow={t("staff.eyebrow")} title={t("addStaff.title")} onBack={onBack} />
-        <Divider />
-        <LoadingBlock label={t("staffDetail.loadingOptions")} />
-      </ScrollScreen>
-    );
-  }
-
-  if (state.status === "error") {
-    return (
-      <ScrollScreen>
-        <PageHeader
-          eyebrow={t("staff.eyebrow")}
-          title={errorHeading(state.error.kind)}
-          onBack={onBack}
-        />
-        <Divider />
-        <Body>{state.error.message}</Body>
-        {isRetryable(state.error.kind) ? (
-          <PrimaryButton label={t("common.tryAgain")} onPress={reload} />
-        ) : null}
-      </ScrollScreen>
-    );
-  }
-
-  const { roles, scopes } = state.data;
-  const selectedRole = roles.find((role) => role.id === selection.roleId) ?? null;
-  const selectedScope = scopes.find((scope) => scope.id === selection.scopeId) ?? null;
-  const draft: Partial<AddStaffInput> = {
-    ...(selection.identity ? { identityId: selection.identity.identityId } : {}),
-    ...(selection.roleId ? { roleId: selection.roleId } : {}),
-    ...(selection.scopeId ? { scopeId: selection.scopeId } : {}),
-  };
-  // The review submit runs step 1 (create membership). Its failure recovers here; the assign step only
-  // begins once the create succeeds (handled above, outside the wizard).
-  const submitError = createMutation.state.status === "error" ? createMutation.state.error : null;
-  const submitting = createMutation.state.status === "submitting";
 
   return (
     <ScrollScreen>
       <PageHeader eyebrow={t("staff.eyebrow")} title={t("addStaff.title")} onBack={onBack} />
-      <StepIndicator step={step} />
       <Divider />
-
-      {step === "identity" ? (
-        <View style={{ gap: 12 }} testID="add-staff-step-identity">
-          <Eyebrow>{t("addStaff.step1")}</Eyebrow>
-          <EligibleIdentityLookup
-            adapter={adapter}
-            selectedIdentityId={selection.identity?.identityId ?? null}
-            onSelect={(identity) => setSelection((prev) => ({ ...prev, identity }))}
-          />
-          {selection.identity ? (
-            <PrimaryButton
-              label={t("addStaff.nextRole")}
-              testID="add-staff-next-role"
-              onPress={() => setStep("role")}
-            />
-          ) : null}
-        </View>
-      ) : null}
-
-      {step === "role" ? (
-        <View style={{ gap: 12 }} testID="add-staff-step-role">
-          <Eyebrow>{t("addStaff.step2")}</Eyebrow>
-          <RoleSelector
-            roles={roles}
-            selectedRoleId={selection.roleId}
-            onSelect={(roleId) => setSelection((prev) => ({ ...prev, roleId }))}
-          />
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <TextButton label={t("common.backShort")} onPress={() => setStep("identity")} />
-            {selection.roleId ? (
-              <PrimaryButton
-                label={t("addStaff.nextScope")}
-                testID="add-staff-next-scope"
-                onPress={() => setStep("scope")}
-              />
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
-      {step === "scope" ? (
-        <View style={{ gap: 12 }} testID="add-staff-step-scope">
-          <Eyebrow>{t("addStaff.step3")}</Eyebrow>
-          <AccessScopeSelector
-            scopes={scopes}
-            selectedScopeId={selection.scopeId}
-            onSelect={(scopeId) => setSelection((prev) => ({ ...prev, scopeId }))}
-          />
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <TextButton label={t("common.backShort")} onPress={() => setStep("role")} />
-            {selection.scopeId ? (
-              <PrimaryButton
-                label={t("addStaff.nextReview")}
-                testID="add-staff-next-review"
-                onPress={() => setStep("review")}
-              />
-            ) : null}
-          </View>
-        </View>
-      ) : null}
-
-      {step === "review" ? (
-        <View style={{ gap: 12 }} testID="add-staff-step-review">
-          <Eyebrow>{t("addStaff.step4")}</Eyebrow>
-          {selection.identity ? (
-            <>
-              <InfoRow label={t("addStaff.person")} value={selection.identity.displayName} />
-              {selection.identity.email ? (
-                <InfoRow label={t("staff.email")} value={selection.identity.email} />
-              ) : null}
-            </>
-          ) : null}
-          {selectedRole ? <InfoRow label={t("addStaff.role")} value={selectedRole.label} /> : null}
-          {selectedScope ? (
-            <>
-              <InfoRow label={t("addStaff.scope")} value={selectedScope.label} />
-              {accessScopeTargetLines(selectedScope).map((line, index) => (
-                <Body key={`review-scope-${index}`}>{line}</Body>
-              ))}
-            </>
-          ) : null}
-          <Body>{t("addStaff.reviewBody")}</Body>
-
-          {submitError ? (
-            <SubmitError
-              described={describeStaffWriteError(submitError)}
-              mutation={createMutation}
-            />
-          ) : null}
-
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <TextButton label={t("common.backShort")} onPress={() => setStep("scope")} />
-            <PrimaryButton
-              label={submitting ? t("addStaff.submitting") : t("addStaff.submit")}
-              testID="add-staff-submit"
-              disabled={submitting || !isAddStaffComplete(draft)}
-              onPress={() => {
-                if (isAddStaffComplete(draft) && selection.identity) {
-                  // Capture the intended initial assignment now (event handler, never render); the
-                  // create-success effect starts it under its own independent idempotency key.
-                  pendingAssign.current = { roleId: draft.roleId, scopeId: draft.scopeId };
-                  createMutation.submit(selection.identity.identityId);
-                }
-              }}
-            />
-          </View>
-        </View>
-      ) : null}
-    </ScrollScreen>
-  );
-}
-
-function StepIndicator({ step }: { step: Step }) {
-  const { t } = useI18n();
-  const order: Step[] = ["identity", "role", "scope", "review"];
-  const current = order.indexOf(step) + 1;
-  return <Eyebrow testID="add-staff-step-indicator">{t("addStaff.step", { current })}</Eyebrow>;
-}
-
-function SubmitError({
-  described,
-  mutation,
-}: {
-  described: ReturnType<typeof describeStaffWriteError>;
-  mutation: ReturnType<typeof useMutation<string, StaffDetail>>;
-}) {
-  const { t } = useI18n();
-  return (
-    <View style={{ gap: 8 }} testID="add-staff-error">
-      <Title>{described.heading}</Title>
-      <Body>{described.message}</Body>
-      {described.recovery === "retry" ? (
-        // Ambiguous failure: retry reuses the SAME idempotency key (at-most-once at the API).
-        <PrimaryButton
-          label={t("common.retry")}
-          testID="add-staff-retry"
-          onPress={() => mutation.retry()}
+      <View style={{ gap: 12 }} testID="add-staff-form">
+        <SelectField
+          label={t("addStaff.kind")}
+          options={[
+            { value: "staff", label: t("addStaff.kind.staff") },
+            { value: "pos", label: t("addStaff.kind.pos") },
+          ]}
+          selected={kind}
+          onSelect={(value) => changeKind(value as StaffKind)}
+          testIDPrefix="add-staff-kind"
         />
-      ) : described.recovery === "edit" ? (
-        <PrimaryButton
-          label={t("addStaff.editRetry")}
-          testID="add-staff-edit"
-          onPress={() => mutation.reset()}
+        <Body>{kind === "staff" ? t("addStaff.kind.staffHint") : t("addStaff.kind.posHint")}</Body>
+
+        <TextField
+          label={t("addStaff.name")}
+          value={name}
+          onChangeText={setName}
+          testID="add-staff-name"
+          required
         />
-      ) : (
-        <TextButton label={t("common.dismiss")} onPress={() => mutation.reset()} />
-      )}
-    </View>
-  );
-}
 
-/**
- * Partial-completion recovery: the membership was CREATED but the initial role+scope assignment did not
- * complete. This is a real, security-safe intermediate state — the person exists with ZERO effective
- * permissions until an assignment lands — so the UI reports it honestly rather than as "nothing happened"
- * or as full success. The create is DONE and is never repeated. The manager can either retry ONLY the
- * assignment (an ambiguous failure retries under the SAME assignment key — never a new create) or open the
- * staff record to complete/adjust access there. While the assignment is in flight this shows progress.
- */
-function PartialAssignment({
-  person,
-  selectedRoleLabel,
-  selectedScopeLabel,
-  assignMutation,
-  onOpenStaff,
-  onBack,
-}: {
-  person: string;
-  selectedRoleLabel: string | null;
-  selectedScopeLabel: string | null;
-  assignMutation: ReturnType<typeof useMutation<RoleScopeAssignmentInput, StaffDetail>>;
-  onOpenStaff: () => void;
-  onBack: () => void;
-}) {
-  const { t } = useI18n();
-  const assigning = assignMutation.state.status === "submitting";
-  const described =
-    assignMutation.state.status === "error"
-      ? describeStaffWriteError(assignMutation.state.error)
-      : null;
-  return (
-    <ScrollScreen>
-      <PageHeader eyebrow={t("staff.eyebrow")} title={t("addStaff.finishTitle")} onBack={onBack} />
-      <Divider />
-      <Body>{t("addStaff.finishBody", { name: person })}</Body>
-      {selectedRoleLabel ? <InfoRow label={t("addStaff.role")} value={selectedRoleLabel} /> : null}
-      {selectedScopeLabel ? (
-        <InfoRow label={t("addStaff.scope")} value={selectedScopeLabel} />
-      ) : null}
+        {kind === "pos" && !created ? (
+          <>
+            <TextField
+              label={t("posAccounts.field.username")}
+              value={username}
+              onChangeText={setUsername}
+              autoCapitalize="none"
+              testID="add-staff-username"
+              required
+            />
+            <TextField
+              label={t("posAccounts.field.pin")}
+              value={pin}
+              onChangeText={setPin}
+              hint={t("posAccounts.pinRule")}
+              secure
+              numeric
+              testID="add-staff-pin"
+              required
+            />
+            <SelectField
+              label={t("posAccounts.field.posRole")}
+              options={[
+                { value: "cashier", label: t("posAccounts.role.cashier") },
+                { value: "admin", label: t("posAccounts.role.admin") },
+              ]}
+              selected={posRole}
+              onSelect={(value) => setPosRole(value as PosRole)}
+              testIDPrefix="add-staff-posrole"
+            />
+          </>
+        ) : null}
 
-      {assigning ? <LoadingBlock label={t("addStaff.assigning")} /> : null}
+        <TextField
+          label={t("addStaff.position")}
+          value={position}
+          onChangeText={setPosition}
+          testID="add-staff-position"
+        />
+        <TextField
+          label={t("addStaff.phone")}
+          value={phone}
+          onChangeText={setPhone}
+          testID="add-staff-phone"
+        />
+        <NumberField
+          label={t("addStaff.salary", { currency: OPERATING_CURRENCY })}
+          value={salary}
+          onChangeText={setSalary}
+          testID="add-staff-salary"
+          required
+        />
+        <NumberField
+          label={t("addStaff.overtime", { currency: OPERATING_CURRENCY })}
+          value={overtime}
+          onChangeText={setOvertime}
+          hint={t("addStaff.overtimeHint")}
+          testID="add-staff-overtime"
+        />
 
-      {described ? (
-        <View style={{ gap: 8 }} testID="add-staff-partial-error">
-          <Title>{described.heading}</Title>
-          <Body>{described.message}</Body>
-        </View>
-      ) : null}
+        {error ? <Notice tone="danger" message={error} testID="add-staff-error" /> : null}
 
-      {!assigning ? (
-        <View style={{ gap: 12 }}>
-          {/* Retry ONLY the assignment. An ambiguous failure reuses the SAME assignment key; a fresh
-              intent (different role/scope) is chosen from the staff record instead. Create never re-runs. */}
-          <PrimaryButton
-            label={t("addStaff.retryAssignment")}
-            testID="add-staff-partial-retry"
-            onPress={() => assignMutation.retry()}
-          />
-          <PrimaryButton
-            label={t("addStaff.openRecord")}
-            testID="add-staff-partial-open"
-            onPress={onOpenStaff}
-          />
-        </View>
-      ) : null}
+        <PrimaryButton
+          label={
+            busy ? t("addStaff.submitting") : created ? t("addStaff.finish") : t("addStaff.submit")
+          }
+          testID="add-staff-submit"
+          disabled={busy}
+          onPress={() => void submit()}
+        />
+      </View>
     </ScrollScreen>
   );
 }

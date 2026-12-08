@@ -105,7 +105,7 @@ function SalesListContent({
       collectionNames: new Map(collections.collections.map((c) => [c.id, c.name])),
     };
   }, [client]);
-  const { state, reload, refresh, refreshing } = useAsync(load);
+  const { state, reload, refresh, refreshing } = useAsync(load, { live: true });
   const liveCount = useMemo(
     () =>
       state.status === "success"

@@ -7,17 +7,13 @@ import { createMemoryTenantStorage } from "../tenant/storage";
 const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
-  signOut: vi.fn(async () => {}),
   push: vi.fn(),
 }));
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("expo-router", () => ({

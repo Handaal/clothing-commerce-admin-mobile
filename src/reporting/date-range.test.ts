@@ -13,7 +13,7 @@ describe("reporting custom tenant-local dates", () => {
 
   it("rejects missing or malformed dates", () => {
     expect(validateCustomDateRange("09/01/2026", "2026-09-30")).toBe(
-      "Enter both dates as YYYY-MM-DD.",
+      "Choose both the first and the last day.",
     );
   });
 

@@ -87,7 +87,7 @@ function SuppliersListContent({
   );
   const isFiltered = Object.keys(query).length > 0;
   const load = useCallback(() => loadAllSuppliers(adapter, query), [adapter, query]);
-  const { state, reload, refresh, refreshing } = useAsync<SupplierSummary[]>(load);
+  const { state, reload, refresh, refreshing } = useAsync<SupplierSummary[]>(load, { live: true });
 
   return (
     <ScrollScreen onRefresh={refresh} refreshing={refreshing}>

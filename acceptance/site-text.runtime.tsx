@@ -10,14 +10,11 @@ import { createMemoryTenantStorage } from "../src/tenant/storage";
 // every HTTP request hit the disposable loopback API. Only the device auth/storage adapters are replaced.
 // Run by the cross-repo website acceptance (website-site-text-acceptance.mjs); Admin Mobile edits first,
 // then the POS edits on top, then the real Storefront is checked.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "runtime-user",
-    sessionId: "runtime-session",
-    getToken: async () => process.env.ONLINE_TEST_TOKEN,
-    signOut: async () => {},
+vi.mock("../src/auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => process.env.ONLINE_TEST_TOKEN ?? null,
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 // expo-crypto pulls in Expo's runtime, which does not load under Node (this also breaks the other

@@ -3,6 +3,8 @@ import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { useI18n } from "../i18n";
+import { DateTimeField } from "../ui/DatePicker";
+import { parseDateTime } from "../ui/date-picker-model";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import {
   AsyncBlock,
@@ -35,12 +37,15 @@ import { createThemedStyles } from "../ui/useTheme";
 import { useToast } from "../ui/Toast";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
+import { ConflictNotice, conflictToast } from "../merchandising/ConflictNotice";
+import { findSaleConflicts, type Conflict, type SaleScopeShape } from "../merchandising/conflicts";
 import { saleLiveState, saleStateLabel, saleStateTone } from "./display";
 import {
   buildCreateSaleRequest,
   buildUpdateSaleRequest,
   EMPTY_SALE_FORM,
   previewSalePrice,
+  saleSkipsPricesBelow,
   saleToForm,
   validateSaleForm,
   type SaleFormErrors,
@@ -50,6 +55,7 @@ import {
 export type SaleClient = Pick<
   TenantCommerceClient,
   | "getSale"
+  | "listSales"
   | "createSale"
   | "updateSale"
   | "setSaleStatus"
@@ -150,6 +156,8 @@ function SaleEditor({
   const [errors, setErrors] = useState<SaleFormErrors>({});
   const [current, setCurrent] = useState<Sale | undefined>(initial);
   const [busy, setBusy] = useState(false);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [checking, setChecking] = useState(false);
   const products = useCatalogProducts(client);
   const collections = useCatalogCollections(client);
 
@@ -178,15 +186,40 @@ function SaleEditor({
   function update<K extends keyof SaleFormState>(key: K, value: SaleFormState[K]) {
     setForm((previous) => ({ ...previous, [key]: value }));
     setErrors((previous) => ({ ...previous, [key]: undefined }));
+    setConflicts([]);
   }
 
-  function submit() {
+  /** Other running sales that would overlap `candidate`; empty when none or the check can't run. */
+  async function overlaps(candidate: SaleScopeShape): Promise<Conflict[]> {
+    setChecking(true);
+    try {
+      const found = await findSaleConflicts(client, candidate);
+      setConflicts(found);
+      if (found.length > 0) {
+        toast.warning(conflictToast("sale", t), { title: t("conflict.saleTitle") });
+      }
+      return found;
+    } catch {
+      return []; // Advisory only: save as before when the check can't run.
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function submit(overlapAccepted = false) {
     const next = validateSaleForm(form);
     setErrors(next);
     if (Object.values(next).some(Boolean)) {
       toast.error(t("common.fixHighlightedSave"));
       return;
     }
+    const willBeActive = mode === "create" ? form.active : current?.status === "active";
+    if (!overlapAccepted && willBeActive) {
+      const request = buildCreateSaleRequest(form);
+      const found = await overlaps({ ...request, id: initial?.id });
+      if (found.length > 0) return;
+    }
+    setConflicts([]);
     mutation.submit(
       mode === "create"
         ? { kind: "create", form }
@@ -206,6 +239,23 @@ function SaleEditor({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function toggleStatus(sale: Sale, overlapAccepted = false) {
+    const resuming = sale.status !== "active";
+    if (resuming && !overlapAccepted) {
+      const found = await overlaps(sale);
+      if (found.length > 0) return;
+    }
+    setConflicts([]);
+    await run(async () => {
+      const next = await client.setSaleStatus({
+        saleId: sale.id,
+        status: resuming ? "active" : "inactive",
+        idempotencyKey: generateIdempotencyKey(),
+      });
+      setCurrent(next);
+    }, t("sales.statusSaved"));
   }
 
   const preview = previewSalePrice(form, PREVIEW_PRICE_MINOR);
@@ -232,20 +282,21 @@ function SaleEditor({
               label={current.status === "active" ? t("sales.pause") : t("sales.resume")}
               icon={current.status === "active" ? "pause" : "play"}
               variant="secondary"
-              disabled={busy}
+              disabled={busy || checking}
               testID="sale-toggle-status"
-              onPress={() =>
-                void run(async () => {
-                  const next = await client.setSaleStatus({
-                    saleId: current.id,
-                    status: current.status === "active" ? "inactive" : "active",
-                    idempotencyKey: generateIdempotencyKey(),
-                  });
-                  setCurrent(next);
-                }, t("sales.statusSaved"))
-              }
+              onPress={() => void toggleStatus(current)}
             />
           </View>
+          {current.status !== "active" ? (
+            <ConflictNotice
+              kind="sale"
+              conflicts={conflicts}
+              proceedLabel={t("conflict.resumeAnyway")}
+              disabled={busy}
+              onProceed={() => void toggleStatus(current, true)}
+              testID="sale-resume-conflict"
+            />
+          ) : null}
         </FormSection>
       ) : null}
 
@@ -310,6 +361,14 @@ function SaleEditor({
             </Text>
           </View>
         </View>
+        {(() => {
+          const below = saleSkipsPricesBelow(form);
+          return below !== null ? (
+            <Text style={styles.previewLabel} testID="sale-skip-note">
+              {t("sales.skipNote", { amount: formatMoneyMinor(below, form.currency) })}
+            </Text>
+          ) : null;
+        })()}
       </FormSection>
 
       <FormSection title={t("sales.sectionScope")} icon="target">
@@ -372,24 +431,37 @@ function SaleEditor({
 
       <FormSection title={t("sales.sectionSchedule")} icon="calendar-clock-outline">
         <Body>{t("sales.scheduleHelp")}</Body>
-        <TextField
+        <DateTimeField
           label={t("sales.startsAt")}
           value={form.startsAt}
-          onChangeText={(value) => update("startsAt", value)}
-          placeholder="2026-12-01 09:00"
+          onChange={(value) => update("startsAt", value)}
+          defaultTime={{ hour: 0, minute: 0 }}
+          placeholder={t("datePicker.startsNow")}
+          clearable
           testID="sale-starts-at"
           error={errors.startsAt}
         />
-        <TextField
+        <DateTimeField
           label={t("sales.endsAt")}
           value={form.endsAt}
-          onChangeText={(value) => update("endsAt", value)}
-          placeholder="2026-12-31 23:59"
+          onChange={(value) => update("endsAt", value)}
+          defaultTime={{ hour: 23, minute: 59 }}
+          minDay={parseDateTime(form.startsAt)?.day}
+          placeholder={t("datePicker.noEnd")}
+          clearable
           testID="sale-ends-at"
           error={errors.endsAt}
         />
       </FormSection>
 
+      <ConflictNotice
+        kind="sale"
+        conflicts={current && current.status !== "active" ? [] : conflicts}
+        proceedLabel={t("conflict.saveAnyway")}
+        disabled={mutation.state.status === "submitting"}
+        onProceed={() => void submit(true)}
+        testID="sale-conflict"
+      />
       <FieldError
         message={
           mutation.state.status === "error"
@@ -406,9 +478,9 @@ function SaleEditor({
               : t("common.saveChanges")
         }
         icon={mode === "create" ? "sale-outline" : "content-save-outline"}
-        disabled={mutation.state.status === "submitting" || busy}
+        disabled={mutation.state.status === "submitting" || busy || checking}
         testID="sale-submit"
-        onPress={submit}
+        onPress={() => void submit()}
       />
 
       {current ? (
@@ -435,6 +507,7 @@ const useStyles = createThemedStyles((colors) => {
   const styles = StyleSheet.create({
     statusRow: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       justifyContent: "space-between",
       gap: spacing.md,

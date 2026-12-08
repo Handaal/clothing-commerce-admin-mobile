@@ -24,7 +24,6 @@ import type {
   CapabilityFlags,
   CommerceSettings,
   InventoryLocationSettingsDraft,
-  ReceiptSettings,
   RegisterSettings,
   RegisterSettingsDraft,
   SettingsOption,
@@ -57,7 +56,6 @@ export function BusinessForm({
   const valid = draft.displayName.trim() && draft.timezone.trim();
   return (
     <View style={{ gap: 12 }}>
-      <InfoRow label={t("set.tenantIdentifier")} value={value.id} />
       <InfoRow label={t("set.tenantSlugRO")} value={value.slug} />
       <TextField
         label={t("set.displayName")}
@@ -320,13 +318,6 @@ export function BranchForm({
         selected={draft.defaultInventoryLocationId ?? ""}
         onSelect={(v) => setDraft({ ...draft, defaultInventoryLocationId: v || null })}
         testIDPrefix="branch-location"
-      />
-      <TextField
-        label={t("set.receiptFooter")}
-        value={draft.receiptFooter}
-        onChangeText={(v) => setDraft({ ...draft, receiptFooter: v })}
-        testID="branch-receipt-footer"
-        multiline
       />
       {brandOptions.length ? (
         <SettingsSection title={t("set.eligibleBrands")}>
@@ -734,7 +725,12 @@ export function CommerceForm({
       <SettingsSection title={t("set.storefront")}>
         <SelectField
           label={t("set.brandContext")}
-          options={brandOptions.map((option) => ({ value: option.id, label: option.label }))}
+          options={brandOptions.map((option) => ({
+            value: option.id,
+            label: draft.storefronts.some((s) => s.brandId === option.id && s.isWebsiteBrand)
+              ? `${option.label} · ${t("storefront.websiteBrand")}`
+              : option.label,
+          }))}
           selected={draft.storefront.brandId}
           onSelect={(brandId) => {
             const existing = draft.storefronts.find((item) => item.brandId === brandId);
@@ -820,153 +816,6 @@ export function CommerceForm({
           save.status === "saving"
         }
         onPress={() => void runSave(onSave(submitted), setSave)}
-      />
-    </View>
-  );
-}
-
-export function ReceiptForm({
-  value,
-  branchOptions = [],
-  onBranchChange,
-  onSave,
-}: {
-  value: ReceiptSettings;
-  branchOptions?: SettingsOption[];
-  onBranchChange?: (branchId: string) => Promise<ReceiptSettings>;
-  onSave: (value: ReceiptSettings) => Promise<unknown>;
-}) {
-  const { t } = useI18n();
-  const [draft, setDraft] = useState(() => ({
-    ...value,
-    businessDisplayName: tenantDisplayName(value.businessDisplayName),
-  }));
-  const [save, setSave] = useState<SaveState>({ status: "idle" });
-  return (
-    <View style={{ gap: 12 }}>
-      <SettingsSection title={t("set.tenantIdentity")}>
-        <TextField
-          label={t("set.businessDisplayName")}
-          value={draft.businessDisplayName}
-          onChangeText={(v) => setDraft({ ...draft, businessDisplayName: v })}
-          testID="receipt-business-name"
-        />
-        <TextField
-          label={t("set.legalName")}
-          value={draft.legalName}
-          onChangeText={(v) => setDraft({ ...draft, legalName: v })}
-          testID="receipt-legal-name"
-        />
-        <TextField
-          label={t("set.taxIdentifier")}
-          value={draft.taxIdentifier}
-          onChangeText={(v) => setDraft({ ...draft, taxIdentifier: v })}
-          testID="receipt-tax-id"
-        />
-      </SettingsSection>
-      <SettingsSection title={t("set.branchIdentity")}>
-        {branchOptions.length ? (
-          <SelectField
-            label={t("set.branchContext")}
-            options={branchOptions.map((option) => ({ value: option.id, label: option.label }))}
-            selected={draft.branchId}
-            onSelect={(branchId) => {
-              if (onBranchChange) {
-                void onBranchChange(branchId).then(
-                  (next) =>
-                    setDraft({
-                      ...next,
-                      businessDisplayName: tenantDisplayName(next.businessDisplayName),
-                    }),
-                  (error: unknown) => setSave({ status: "error", error }),
-                );
-              }
-            }}
-            testIDPrefix="receipt-branch"
-          />
-        ) : (
-          <InfoRow label={t("set.branchContext")} value={draft.branchId ?? t("set.notSelected")} />
-        )}
-        <TextField
-          label={t("set.branchAddr1")}
-          value={draft.branchAddressLine1}
-          onChangeText={(v) => setDraft({ ...draft, branchAddressLine1: v })}
-          testID="receipt-address"
-        />
-        <TextField
-          label={t("set.branchAddr2")}
-          value={draft.branchAddressLine2}
-          onChangeText={(v) => setDraft({ ...draft, branchAddressLine2: v })}
-        />
-        <TextField
-          label={t("set.branchCity")}
-          value={draft.branchCity}
-          onChangeText={(v) => setDraft({ ...draft, branchCity: v })}
-        />
-        <TextField
-          label={t("set.branchRegion")}
-          value={draft.branchRegion}
-          onChangeText={(v) => setDraft({ ...draft, branchRegion: v })}
-        />
-        <TextField
-          label={t("set.branchPostal")}
-          value={draft.branchPostalCode}
-          onChangeText={(v) => setDraft({ ...draft, branchPostalCode: v })}
-        />
-        <TextField
-          label={t("set.branchCountryCode")}
-          value={draft.branchCountryCode}
-          onChangeText={(v) => setDraft({ ...draft, branchCountryCode: v.toUpperCase() })}
-        />
-        <TextField
-          label={t("set.branchContactEmail")}
-          value={draft.branchContactEmail}
-          onChangeText={(v) => setDraft({ ...draft, branchContactEmail: v })}
-          autoCapitalize="none"
-        />
-        <TextField
-          label={t("set.branchContactPhone")}
-          value={draft.branchContactPhone}
-          onChangeText={(v) => setDraft({ ...draft, branchContactPhone: v })}
-          testID="receipt-contact"
-        />
-        <TextField
-          label={t("set.receiptFooter")}
-          value={draft.footer}
-          onChangeText={(v) => setDraft({ ...draft, footer: v })}
-          testID="receipt-footer"
-          multiline
-        />
-      </SettingsSection>
-      <SettingsSection title={t("set.fixedLayoutPreview")}>
-        <View testID="receipt-preview" style={{ gap: 4 }}>
-          <Title>{draft.businessDisplayName || t("set.businessNamePlaceholder")}</Title>
-          <Body>{draft.legalName}</Body>
-          <Body>{draft.taxIdentifier}</Body>
-          <Body>
-            {[
-              draft.branchAddressLine1,
-              draft.branchAddressLine2,
-              draft.branchCity,
-              draft.branchRegion,
-              draft.branchPostalCode,
-              draft.branchCountryCode,
-            ]
-              .filter(Boolean)
-              .join(", ")}
-          </Body>
-          <Body>
-            {[draft.branchContactEmail, draft.branchContactPhone].filter(Boolean).join(" · ")}
-          </Body>
-          <Body>{draft.footer}</Body>
-        </View>
-      </SettingsSection>
-      <SaveFeedback state={save} />
-      <PrimaryButton
-        label={t("set.saveReceipt")}
-        testID="save-receipt"
-        disabled={!draft.businessDisplayName.trim() || save.status === "saving"}
-        onPress={() => void runSave(onSave(draft), setSave)}
       />
     </View>
   );

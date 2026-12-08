@@ -5,268 +5,220 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => "unused-native-uuid" }));
 
-import {
-  IDENTITY_A,
-  IDENTITY_B,
-  MEMBERSHIP_STAFF_A,
-  ROLE_MANAGER,
-  SCOPE_TENANT,
-  eligibleIdentity,
-  fakeStaffAdapter,
-  staffDetail,
-} from "../test-support/fixtures";
-import { STAFF_ERROR_CODES } from "./write-errors";
-import { AddStaffFlow } from "./AddStaffFlow";
+import { type AddStaffClient, AddStaffFlow, pickRoleFor } from "./AddStaffFlow";
 
 afterEach(() => cleanup());
 
-function keyFactory(...keys: string[]) {
-  let i = 0;
-  return () => keys[i++] ?? `overflow-${i}`;
+const ADMIN_ROLE = {
+  roleId: "e3e3e3e3-e3e3-4e3e-8e3e-e3e3e3e3e3e3",
+  roleName: "Owner",
+  description: null,
+  isProtected: true,
+  permissionKeys: ["staff.manage", "pos.sell"],
+};
+const CASHIER_ROLE = {
+  roleId: "c4c4c4c4-c4c4-4c4c-8c4c-c4c4c4c4c4c4",
+  roleName: "Cashier",
+  description: null,
+  isProtected: false,
+  permissionKeys: ["pos.sell"],
+};
+const SCOPE = {
+  accessScopeId: "05050505-0505-4050-8050-050505050505",
+  scopeName: "Whole business",
+  description: null,
+  scopeMode: "tenant" as const,
+  targets: [],
+};
+
+function client(overrides: Partial<Record<keyof AddStaffClient, unknown>> = {}) {
+  return {
+    createStaffWithoutLogin: vi.fn().mockResolvedValue({ membershipId: "m-staff" }),
+    createPosLogin: vi.fn().mockResolvedValue({ membershipId: "m-pos" }),
+    updateStaffProfile: vi.fn().mockResolvedValue({ membershipId: "m-staff" }),
+    setCompensation: vi.fn().mockResolvedValue({}),
+    listAssignableStaffRoles: vi.fn().mockResolvedValue({ items: [ADMIN_ROLE, CASHIER_ROLE] }),
+    listAssignableStaffScopes: vi.fn().mockResolvedValue({ items: [SCOPE] }),
+    ...overrides,
+  } as unknown as AddStaffClient & Record<keyof AddStaffClient, ReturnType<typeof vi.fn>>;
 }
 
-const noop = () => {};
+function keys() {
+  let i = 0;
+  return () => `K${++i}`;
+}
 
-/** Drive the flow from step 1 (identity) through to the review step. */
-async function advanceToReview(
-  findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([eligibleIdentity()]),
-  overrides: Parameters<typeof fakeStaffAdapter>[0] = {},
-) {
-  const adapter = fakeStaffAdapter({ findEligibleIdentitiesByEmail, ...overrides });
-  render(
-    <AddStaffFlow
-      adapter={adapter}
-      onCreated={noop}
-      onBack={noop}
-      generateIdempotencyKey={keyFactory("K1")}
-    />,
-  );
-  // Step 1: look up an existing account by exact email, then select it (never raw UUID entry).
-  await screen.findByTestId("add-staff-step-identity");
-  fireEvent.change(screen.getByTestId("eligible-identity-email"), {
-    target: { value: "omar@acme.example" },
-  });
-  fireEvent.click(screen.getByTestId("eligible-identity-find"));
-  fireEvent.click(await screen.findByTestId(`eligible-identity-${IDENTITY_B}`));
-  fireEvent.click(screen.getByTestId("add-staff-next-role"));
-  // Step 2: choose a role.
-  fireEvent.click(await screen.findByTestId(`staff-role-${ROLE_MANAGER}`));
-  fireEvent.click(screen.getByTestId("add-staff-next-scope"));
-  // Step 3: choose an existing scope.
-  fireEvent.click(await screen.findByTestId(`staff-scope-${SCOPE_TENANT}`));
-  fireEvent.click(screen.getByTestId("add-staff-next-review"));
-  await screen.findByTestId("add-staff-step-review");
-  return adapter;
+function type(testID: string, value: string) {
+  fireEvent.change(screen.getByTestId(testID), { target: { value } });
 }
 
 describe("AddStaffFlow", () => {
-  it("renders the unavailable state (no working form) when there is no adapter", () => {
-    render(<AddStaffFlow adapter={null} onCreated={noop} onBack={noop} />);
-    expect(screen.getByTestId("staff-unavailable")).toBeTruthy();
-    expect(screen.queryByTestId("add-staff-step-identity")).toBeNull();
+  it("shows the unavailable state without a client", () => {
+    render(<AddStaffFlow client={null} onCreated={() => {}} onBack={() => {}} />);
+    expect(screen.queryByTestId("add-staff-form")).toBeNull();
   });
 
-  it("prompts for an exact email rather than browsing the directory, and never accepts a raw UUID", async () => {
-    const findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([eligibleIdentity()]);
-    const adapter = fakeStaffAdapter({ findEligibleIdentitiesByEmail });
-    render(<AddStaffFlow adapter={adapter} onCreated={noop} onBack={noop} />);
-    await screen.findByTestId("eligible-identity-prompt");
-    // No lookup has run yet — the identity directory is never bulk-listed or browsed.
-    expect(findEligibleIdentitiesByEmail).not.toHaveBeenCalled();
-    // There is no free-text identity-id field and no display-name search in the normal Add-Staff UX.
-    expect(screen.queryByTestId("identity-id-input")).toBeNull();
-    expect(screen.queryByTestId("eligible-identity-term")).toBeNull();
-    expect(screen.queryByTestId("eligible-identity-search")).toBeNull();
+  it("never asks for an email", () => {
+    render(<AddStaffFlow client={client()} onCreated={() => {}} onBack={() => {}} />);
+    expect(screen.queryByText(/email/i)).toBeNull();
+    fireEvent.click(screen.getByTestId("add-staff-kind-pos"));
+    expect(screen.queryByText(/email/i)).toBeNull();
+    expect(screen.getByTestId("add-staff-username")).toBeTruthy();
+    expect(screen.getByTestId("add-staff-pin")).toBeTruthy();
   });
 
-  it("blocks an invalid email at the UX level and never calls the adapter", async () => {
-    const findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([eligibleIdentity()]);
-    const adapter = fakeStaffAdapter({ findEligibleIdentitiesByEmail });
-    render(<AddStaffFlow adapter={adapter} onCreated={noop} onBack={noop} />);
-    fireEvent.change(await screen.findByTestId("eligible-identity-email"), {
-      target: { value: "not-an-email" },
+  it("creates staff without a sign-in, saves the profile and the monthly salary", async () => {
+    const api = client();
+    const onCreated = vi.fn();
+    render(
+      <AddStaffFlow
+        client={api}
+        onCreated={onCreated}
+        onBack={() => {}}
+        generateIdempotencyKey={keys()}
+      />,
+    );
+    type("add-staff-name", "Hassan");
+    type("add-staff-position", "Tailor");
+    type("add-staff-salary", "6000");
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("m-staff"));
+    expect(api.createStaffWithoutLogin).toHaveBeenCalledWith({
+      idempotencyKey: "K1",
+      displayName: "Hassan",
     });
-    fireEvent.click(screen.getByTestId("eligible-identity-find"));
-    expect(await screen.findByTestId("eligible-identity-invalid")).toBeTruthy();
-    expect(findEligibleIdentitiesByEmail).not.toHaveBeenCalled();
-  });
-
-  it("looks up the exact (trimmed, lowercased) email and shows one neutral no-result message for 0 matches", async () => {
-    const findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([]);
-    const adapter = fakeStaffAdapter({ findEligibleIdentitiesByEmail });
-    render(<AddStaffFlow adapter={adapter} onCreated={noop} onBack={noop} />);
-    fireEvent.change(await screen.findByTestId("eligible-identity-email"), {
-      target: { value: "  Missing@Acme.Example " },
+    expect(api.updateStaffProfile).toHaveBeenCalledWith({
+      idempotencyKey: "K2",
+      membershipId: "m-staff",
+      displayName: "Hassan",
+      position: "Tailor",
+      phone: null,
     });
-    fireEvent.click(screen.getByTestId("eligible-identity-find"));
-    expect(await screen.findByText("No eligible account was found for this email.")).toBeTruthy();
-    // Adapter is called with the exact, normalized email — no wildcard, no display name.
-    expect(findEligibleIdentitiesByEmail).toHaveBeenCalledWith("missing@acme.example");
-  });
-
-  it("finds a single account by email, requires an explicit select, then proceeds to the role step", async () => {
-    const findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([eligibleIdentity()]);
-    const adapter = fakeStaffAdapter({ findEligibleIdentitiesByEmail });
-    render(<AddStaffFlow adapter={adapter} onCreated={noop} onBack={noop} />);
-    fireEvent.change(await screen.findByTestId("eligible-identity-email"), {
-      target: { value: "omar@acme.example" },
+    expect(api.setCompensation).toHaveBeenCalledWith({
+      membershipId: "m-staff",
+      baseSalaryMinor: 600000,
+      overtimeRateMinor: 0,
+      normalHours: 0,
+      currency: "EGP",
     });
-    fireEvent.click(screen.getByTestId("eligible-identity-find"));
-    // Even the single result is shown for confirmation — the role step is unavailable until selected.
-    await screen.findByTestId(`eligible-identity-${IDENTITY_B}`);
-    expect(screen.queryByTestId("add-staff-next-role")).toBeNull();
-    fireEvent.click(screen.getByTestId(`eligible-identity-${IDENTITY_B}`));
-    fireEvent.click(await screen.findByTestId("add-staff-next-role"));
-    expect(await screen.findByTestId("add-staff-step-role")).toBeTruthy();
+    expect(api.createPosLogin).not.toHaveBeenCalled();
   });
 
-  it("shows every exact-email match for 2+ results, auto-selects none, and blocks the role step until one is chosen", async () => {
-    // Two accounts share the SAME exact email (primary_email is not globally unique).
-    const first = eligibleIdentity({ identityId: IDENTITY_B, displayName: "Omar Fathy" });
-    const second = eligibleIdentity({ identityId: IDENTITY_A, displayName: "Omar F. (personal)" });
-    const findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([first, second]);
-    const adapter = fakeStaffAdapter({ findEligibleIdentitiesByEmail });
-    render(<AddStaffFlow adapter={adapter} onCreated={noop} onBack={noop} />);
-    fireEvent.change(await screen.findByTestId("eligible-identity-email"), {
-      target: { value: "omar@acme.example" },
-    });
-    fireEvent.click(screen.getByTestId("eligible-identity-find"));
-    // BOTH exact-email matches are shown; the operator is told to choose explicitly.
-    await screen.findByTestId(`eligible-identity-${IDENTITY_B}`);
-    expect(screen.getByTestId(`eligible-identity-${IDENTITY_A}`)).toBeTruthy();
-    expect(screen.getByTestId("eligible-identity-multiple")).toBeTruthy();
-    // NONE is auto-selected — no "Selected" badge and no way forward yet.
-    expect(screen.queryByTestId(`eligible-identity-selected-${IDENTITY_B}`)).toBeNull();
-    expect(screen.queryByTestId(`eligible-identity-selected-${IDENTITY_A}`)).toBeNull();
-    expect(screen.queryByTestId("add-staff-next-role")).toBeNull();
-    // The manager explicitly chooses the second one; it becomes selected and proceeds correctly.
-    fireEvent.click(screen.getByTestId(`eligible-identity-${IDENTITY_A}`));
-    expect(await screen.findByTestId(`eligible-identity-selected-${IDENTITY_A}`)).toBeTruthy();
-    fireEvent.click(screen.getByTestId("add-staff-next-role"));
-    expect(await screen.findByTestId("add-staff-step-role")).toBeTruthy();
+  it("requires a salary before creating anyone", async () => {
+    const api = client();
+    render(<AddStaffFlow client={api} onCreated={() => {}} onBack={() => {}} />);
+    type("add-staff-name", "Hassan");
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+    expect(await screen.findByTestId("add-staff-error")).toBeTruthy();
+    expect(api.createStaffWithoutLogin).not.toHaveBeenCalled();
   });
 
-  it("walks all four steps: creates the membership then assigns role+scope (independent keys, real response only)", async () => {
-    const createStaffMembership = vi
-      .fn()
-      .mockResolvedValue(staffDetail({ membershipId: MEMBERSHIP_STAFF_A, assignments: [] }));
-    const assignRoleScope = vi.fn().mockResolvedValue(
-      staffDetail({
-        membershipId: MEMBERSHIP_STAFF_A,
-        identity: {
-          identityId: IDENTITY_B,
-          displayName: "Omar Fathy",
-          primaryEmail: "omar@acme.example",
-          identityStatus: "active",
-        },
+  it("creates a POS sign-in account with username + PIN, auto-mapping a cashier role and tenant scope", async () => {
+    const api = client();
+    const onCreated = vi.fn();
+    render(
+      <AddStaffFlow
+        client={api}
+        onCreated={onCreated}
+        onBack={() => {}}
+        generateIdempotencyKey={keys()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("add-staff-kind-pos"));
+    type("add-staff-name", "Mariam");
+    type("add-staff-username", "Mariam");
+    type("add-staff-pin", "123456789");
+    type("add-staff-salary", "7500.50");
+    type("add-staff-overtime", "40");
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("m-pos"));
+    expect(api.createPosLogin).toHaveBeenCalledWith(
+      expect.objectContaining({
+        username: "mariam",
+        pin: "123456789",
+        displayName: "Mariam",
+        roleId: CASHIER_ROLE.roleId,
+        accessScopeId: SCOPE.accessScopeId,
+        posRole: "cashier",
+        posPermissions: [],
       }),
     );
-    const findEligibleIdentitiesByEmail = vi.fn().mockResolvedValue([eligibleIdentity()]);
-    const adapter = fakeStaffAdapter({
-      findEligibleIdentitiesByEmail,
-      createStaffMembership,
-      assignRoleScope,
-    });
-    const onCreated = vi.fn();
-    render(
-      <AddStaffFlow
-        adapter={adapter}
-        onCreated={onCreated}
-        onBack={noop}
-        generateIdempotencyKey={keyFactory("K-create", "K-assign")}
-      />,
+    expect(api.setCompensation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        membershipId: "m-pos",
+        baseSalaryMinor: 750050,
+        overtimeRateMinor: 4000,
+      }),
     );
-    fireEvent.change(await screen.findByTestId("eligible-identity-email"), {
-      target: { value: "omar@acme.example" },
-    });
-    fireEvent.click(screen.getByTestId("eligible-identity-find"));
-    fireEvent.click(await screen.findByTestId(`eligible-identity-${IDENTITY_B}`));
-    fireEvent.click(screen.getByTestId("add-staff-next-role"));
-    fireEvent.click(await screen.findByTestId(`staff-role-${ROLE_MANAGER}`));
-    fireEvent.click(screen.getByTestId("add-staff-next-scope"));
-    fireEvent.click(await screen.findByTestId(`staff-scope-${SCOPE_TENANT}`));
-    fireEvent.click(screen.getByTestId("add-staff-next-review"));
-    fireEvent.click(await screen.findByTestId("add-staff-submit"));
-
-    // Step 1 (create) and step 2 (assign) run as two independent operations with independent keys.
-    await waitFor(() => expect(createStaffMembership).toHaveBeenCalledWith(IDENTITY_B, "K-create"));
-    await waitFor(() =>
-      expect(assignRoleScope).toHaveBeenCalledWith(
-        MEMBERSHIP_STAFF_A,
-        { roleId: ROLE_MANAGER, scopeId: SCOPE_TENANT },
-        "K-assign",
-      ),
-    );
-    // Only the adapter's real post-assignment response drives success — no fake success path.
-    fireEvent.click(await screen.findByTestId("add-staff-view"));
-    expect(onCreated).toHaveBeenCalledTimes(1);
+    // No optional profile fields → no profile write.
+    expect(api.updateStaffProfile).not.toHaveBeenCalled();
+    expect(api.createStaffWithoutLogin).not.toHaveBeenCalled();
   });
 
-  it("surfaces a membership-conflict on create distinctly (never a silent success, no assign attempted)", async () => {
-    const createStaffMembership = vi
-      .fn()
-      .mockRejectedValue(new ApiHttpError("dup", 409, STAFF_ERROR_CODES.staffConflict, null));
-    const assignRoleScope = vi.fn();
-    await advanceToReview(vi.fn().mockResolvedValue([eligibleIdentity()]), {
-      createStaffMembership,
-      assignRoleScope,
-    });
-    fireEvent.click(await screen.findByTestId("add-staff-submit"));
-    expect(await screen.findByText("Change conflicts")).toBeTruthy();
-    expect(createStaffMembership).toHaveBeenCalledTimes(1);
-    expect(assignRoleScope).not.toHaveBeenCalled();
+  it("rejects a non-numeric or short PIN before calling the API", async () => {
+    const api = client();
+    render(<AddStaffFlow client={api} onCreated={() => {}} onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId("add-staff-kind-pos"));
+    type("add-staff-name", "Mariam");
+    type("add-staff-username", "mariam");
+    type("add-staff-pin", "12a");
+    type("add-staff-salary", "1000");
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+    expect(await screen.findByTestId("add-staff-error")).toBeTruthy();
+    expect(api.createPosLogin).not.toHaveBeenCalled();
   });
 
-  it("PARTIAL SUCCESS: create succeeds but assign fails — reports partial state, retries ONLY the assignment, never re-creates", async () => {
-    const createStaffMembership = vi
-      .fn()
-      .mockResolvedValue(staffDetail({ membershipId: MEMBERSHIP_STAFF_A, assignments: [] }));
-    // The assignment fails ambiguously (transport), then succeeds on retry.
-    const assignRoleScope = vi
+  it("reports a taken username", async () => {
+    const api = client({
+      createPosLogin: vi
+        .fn()
+        .mockRejectedValue(new ApiHttpError("taken", 409, "USERNAME_TAKEN", null)),
+    });
+    render(<AddStaffFlow client={api} onCreated={() => {}} onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId("add-staff-kind-pos"));
+    type("add-staff-name", "Mariam");
+    type("add-staff-username", "mariam");
+    type("add-staff-pin", "1234");
+    type("add-staff-salary", "1000");
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+    expect((await screen.findByTestId("add-staff-error")).textContent).toMatch(/taken/i);
+  });
+
+  it("after a salary failure, a retry finishes setup without creating a second person", async () => {
+    const setCompensation = vi
       .fn()
       .mockRejectedValueOnce(new ApiNetworkError("offline"))
-      .mockResolvedValueOnce(staffDetail({ membershipId: MEMBERSHIP_STAFF_A }));
+      .mockResolvedValueOnce({});
+    const api = client({ setCompensation });
     const onCreated = vi.fn();
-    const adapter = fakeStaffAdapter({
-      findEligibleIdentitiesByEmail: vi.fn().mockResolvedValue([eligibleIdentity()]),
-      createStaffMembership,
-      assignRoleScope,
-    });
     render(
       <AddStaffFlow
-        adapter={adapter}
+        client={api}
         onCreated={onCreated}
-        onBack={noop}
-        generateIdempotencyKey={keyFactory("K-create", "K-assign")}
+        onBack={() => {}}
+        generateIdempotencyKey={keys()}
       />,
     );
-    // Advance to review and submit.
-    fireEvent.change(await screen.findByTestId("eligible-identity-email"), {
-      target: { value: "omar@acme.example" },
-    });
-    fireEvent.click(screen.getByTestId("eligible-identity-find"));
-    fireEvent.click(await screen.findByTestId(`eligible-identity-${IDENTITY_B}`));
-    fireEvent.click(screen.getByTestId("add-staff-next-role"));
-    fireEvent.click(await screen.findByTestId(`staff-role-${ROLE_MANAGER}`));
-    fireEvent.click(screen.getByTestId("add-staff-next-scope"));
-    fireEvent.click(await screen.findByTestId(`staff-scope-${SCOPE_TENANT}`));
-    fireEvent.click(screen.getByTestId("add-staff-next-review"));
-    fireEvent.click(await screen.findByTestId("add-staff-submit"));
+    type("add-staff-name", "Hassan");
+    type("add-staff-salary", "5000");
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+    expect(await screen.findByTestId("add-staff-error")).toBeTruthy();
+    expect(onCreated).not.toHaveBeenCalled();
 
-    // The partial-completion state is reported honestly (not "nothing happened", not full success).
-    await screen.findByTestId("add-staff-partial-error");
-    expect(screen.getByTestId("add-staff-partial-retry")).toBeTruthy();
-    // Create ran exactly once; the assign failed once so far.
-    expect(createStaffMembership).toHaveBeenCalledTimes(1);
-    expect(assignRoleScope).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId("add-staff-submit"));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith("m-staff"));
+    expect(api.createStaffWithoutLogin).toHaveBeenCalledTimes(1);
+    expect(setCompensation).toHaveBeenCalledTimes(2);
+  });
+});
 
-    // Retry ONLY the assignment — it reuses the SAME assignment key and never re-creates the membership.
-    fireEvent.click(screen.getByTestId("add-staff-partial-retry"));
-    fireEvent.click(await screen.findByTestId("add-staff-view"));
-    expect(onCreated).toHaveBeenCalledTimes(1);
-    expect(createStaffMembership).toHaveBeenCalledTimes(1); // NEVER re-created
-    expect(assignRoleScope).toHaveBeenCalledTimes(2);
-    expect(assignRoleScope.mock.calls[0][2]).toBe("K-assign");
-    expect(assignRoleScope.mock.calls[1][2]).toBe("K-assign"); // same key on retry
+describe("pickRoleFor", () => {
+  it("gives admins the staff-managing role and cashiers the narrower POS role", () => {
+    expect(pickRoleFor("admin", [CASHIER_ROLE, ADMIN_ROLE])?.roleId).toBe(ADMIN_ROLE.roleId);
+    expect(pickRoleFor("cashier", [ADMIN_ROLE, CASHIER_ROLE])?.roleId).toBe(CASHIER_ROLE.roleId);
+    expect(pickRoleFor("cashier", [ADMIN_ROLE])?.roleId).toBe(ADMIN_ROLE.roleId);
+    expect(pickRoleFor("cashier", [])).toBeNull();
   });
 });

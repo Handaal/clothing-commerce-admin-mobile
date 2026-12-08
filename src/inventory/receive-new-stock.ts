@@ -9,9 +9,11 @@ import { normalizeReceivePayload, payloadIdentity } from "./journal/model";
 import { describeInventoryWriteError } from "./write-errors";
 
 // "Receive new stock" — the same flow as the POS "Add product" desk: name the item, pick a brand and
-// a category, set one selling price (and optional unit cost), tick the sizes you received with a
-// quantity for each, and choose where the stock goes. It runs create product → activate → for each
-// size (create variant → price → cost → opening stock) → category → optional online listing.
+// a category (and optionally a subcategory), set one selling price (and optional unit cost), tick the
+// sizes you received with a quantity for each, and choose where the stock goes. It runs create product
+// → activate → for each size (create variant → price → cost → opening stock) → category → optional
+// online listing. Categories are the catalogue categories (the same tree the POS, the website menu and
+// filters use), not collections.
 //
 // Unlike the POS, every step here is RESUMABLE: each step keeps its own idempotency key and records
 // what it finished in `progress`, so pressing "Try again" after a dropped connection continues where it
@@ -32,8 +34,7 @@ export type NewStockClient = Pick<
   | "receiveInventory"
   | "adjustInventory"
   | "transferInventory"
-  | "getCollection"
-  | "setCollectionProducts"
+  | "setProductCategories"
   | "publishProduct"
 >;
 
@@ -53,6 +54,7 @@ export interface NewStockPlan {
   costMinor: number | null;
   inventoryLocationId: string;
   variants: NewStockVariant[];
+  /** The most specific category chosen (the subcategory when one is picked). */
   categoryId: string | null;
   publish: boolean;
 }
@@ -202,7 +204,12 @@ export async function runReceiveNewStock(args: {
           idempotencyKey: keyFor(`variant:${variant.sku}`),
           productId,
           sku: variant.sku,
-          ...(variant.label ? { displayName: variant.label } : {}),
+          // Each size MUST carry its option value: a variant without options gets the product's single
+          // "default" option signature, so the second size would collide with the first (the API's
+          // per-product unique option signature) and the whole add would fail. Same as the POS.
+          ...(variant.label
+            ? { displayName: variant.label, options: [{ name: "Size", value: variant.label }] }
+            : {}),
         }),
       );
       done.variantId = created.variantId;
@@ -242,19 +249,16 @@ export async function runReceiveNewStock(args: {
     }
   }
 
-  // 3. Category (a collection). setCollectionProducts replaces membership, so append to the current set.
+  // 3. Category: a brand-new item, so its category list is exactly the one chosen.
   if (plan.categoryId && !progress.categorized) {
-    const collectionId = plan.categoryId;
-    await step({ kind: "category" }, async () => {
-      const detail = await client.getCollection(collectionId);
-      if (!detail.productIds.includes(productId)) {
-        await client.setCollectionProducts({
-          idempotencyKey: keyFor("category"),
-          collectionId,
-          productIds: [...detail.productIds, productId],
-        });
-      }
-    });
+    const categoryId = plan.categoryId;
+    await step({ kind: "category" }, () =>
+      client.setProductCategories({
+        idempotencyKey: keyFor("category"),
+        productId,
+        categoryIds: [categoryId],
+      }),
+    );
     progress.categorized = true;
   }
 

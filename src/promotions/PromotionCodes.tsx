@@ -5,7 +5,6 @@ import { View } from "react-native";
 import { useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import {
-  Badge,
   Body,
   ConfirmButton,
   EmptyState,
@@ -17,6 +16,7 @@ import {
   Surface,
   SurfaceRow,
   TextField,
+  StatusBadge,
 } from "../ui/components";
 import { useToast } from "../ui/Toast";
 import { useMutation } from "../ui/useMutation";
@@ -127,11 +127,7 @@ export function PromotionCodes({
             style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}
           >
             <Body>{item.code}</Body>
-            <Badge
-              label={item.status}
-              tone={item.status === "active" ? "success" : "neutral"}
-              testID={`promotion-code-status-${item.id}`}
-            />
+            <StatusBadge status={item.status} testID={`promotion-code-status-${item.id}`} />
           </View>
           <InfoRow
             label={t("promoCodes.use")}

@@ -21,17 +21,13 @@ const mocks = vi.hoisted(() => ({
   getReturn: vi.fn(),
   settleRefund: vi.fn(),
   withTenant: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -98,9 +94,10 @@ describe("ReturnDetailScreen", () => {
     renderDetail();
 
     await screen.findByTestId("return-detail-status");
-    expect(screen.getByTestId("return-detail-status").textContent).toBe("accepted");
+    expect(screen.getByTestId("return-detail-status").textContent).toBe("Accepted");
     expect(screen.getByTestId("return-detail-channel").textContent).toBe("POS");
-    expect(screen.getByText(ORDER_A)).toBeTruthy();
+    // Internal ids (order, staff, stock operation) are not shown to the owner.
+    expect(screen.queryByText(ORDER_A)).toBeNull();
     // Returned value, refund amount and the single line refund all render this amount.
     expect(screen.getAllByText("USD 25.99").length).toBeGreaterThanOrEqual(1);
     // Refund state exact + method, and the operational restock effect.

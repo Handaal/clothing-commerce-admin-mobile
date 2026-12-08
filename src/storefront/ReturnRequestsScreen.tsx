@@ -66,7 +66,9 @@ export function ReturnRequestsScreen({
     () => client.listReturnRequests({ status: filter, limit: 100 }),
     [client, filter],
   );
-  const { state, reload, refresh, refreshing } = useAsync<ReturnRequestListResponse>(load);
+  const { state, reload, refresh, refreshing } = useAsync<ReturnRequestListResponse>(load, {
+    live: true,
+  });
   const [local, setLocal] = useState<ReturnRequestListResponse | null>(null);
   const data = local ?? (state.status === "success" ? state.data : null);
   // Owners/managers who can read orders usually hold the returns grants too; the API is the judge.

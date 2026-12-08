@@ -9,6 +9,7 @@ import { hasReturnActivity, returnedQuantityByLine } from "../returns/summary";
 import { useSession } from "../session/SessionProvider";
 import {
   Badge,
+  ChannelBadge,
   StatusBadge,
   Body,
   DetailCard,
@@ -20,11 +21,11 @@ import {
   PageHeader,
   PrimaryButton,
   ScrollScreen,
+  ActionDock,
 } from "../ui/components";
-import { channelLabel } from "../ui/status";
-import { AppIcon } from "../ui/Icon";
 import { spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
+import { contactActions } from "../ui/contact";
 import { useAsync } from "../ui/useAsync";
 import { formatOrderDate } from "./display";
 import { OrderCustomerCard, OrderPaymentCard, OrderReservations } from "./OrderCommerce";
@@ -33,10 +34,12 @@ import { storeNameFor } from "./customer-message";
 import { OrderOperations } from "./OrderOperations";
 import { OrderReturnRequests } from "./OrderReturnRequests";
 import {
+  awaitingConfirmation,
   fulfillmentByLineNumber,
   fulfillmentQuantityLabel,
   fulfillmentStatusLabel,
 } from "./fulfillment";
+import { formatDateTime } from "../i18n/format-date";
 
 export interface OrderDetailScreenProps {
   tenantId: string;
@@ -105,6 +108,7 @@ export function OrderDetailScreen({
     <OrderDetail
       data={updated ?? state.data}
       client={client}
+      canConfirm={Boolean(orders?.canRead && orders.canConfirm)}
       canFulfill={Boolean(orders?.canRead && orders.canFulfill)}
       canCancel={Boolean(orders?.canRead && orders.canCancel)}
       canCollect={Boolean(orders?.canRead && (orders.canCollect ?? orders.canFulfill))}
@@ -125,6 +129,7 @@ export function OrderDetailScreen({
 function OrderDetail({
   data,
   client,
+  canConfirm,
   canFulfill,
   canCancel,
   canCollect,
@@ -140,6 +145,7 @@ function OrderDetail({
   client: Pick<
     TenantCommerceClient,
     | "listReturns"
+    | "confirmOrder"
     | "fulfillOrder"
     | "cancelOrder"
     | "collectOrderPayment"
@@ -148,6 +154,7 @@ function OrderDetail({
   >;
   storeName: string;
   canDecideReturns: boolean;
+  canConfirm: boolean;
   canFulfill: boolean;
   canCancel: boolean;
   canCollect: boolean;
@@ -157,7 +164,7 @@ function OrderDetail({
   onOpenReturn?: (returnId: string) => void;
   onCreateReturn?: (orderId: string) => void;
 }) {
-  const { detailStyles, colors } = useStyles();
+  const { detailStyles } = useStyles();
   const { t } = useI18n();
   const { header, lines, cancellation, fulfillmentProgress } = data;
   const fulfillmentByLine = useMemo(
@@ -171,9 +178,28 @@ function OrderDetail({
     data.commerce?.deliveryFeeMinor !== undefined &&
     (data.commerce.deliveryFeeMinor > 0 || Boolean(data.commerce.delivery?.zoneCode));
   const showCommerce = header.channel === "online" || Boolean(data.commerce);
+  // The customer stays one tap away while scrolling a long order: Call / WhatsApp pinned at the bottom.
+  const contact = contactActions(
+    data.commerce?.customer?.phone ?? data.commerce?.delivery?.phone,
+    t,
+  );
 
   return (
-    <ScrollScreen>
+    <ScrollScreen
+      persistentAction={
+        contact.length > 0 ? (
+          <ActionDock
+            actions={contact.map((action, index) => ({
+              label: action.label,
+              icon: action.icon,
+              onPress: action.onPress,
+              testID: `order-dock-${action.key}`,
+              emphasis: index === 0 ? "secondary" : "primary",
+            }))}
+          />
+        ) : undefined
+      }
+    >
       <PageHeader
         eyebrow={t("orders.title")}
         title={header.orderNumber}
@@ -193,14 +219,7 @@ function OrderDetail({
       <DetailCard testID="order-summary">
         <View style={detailStyles.summaryTop}>
           <StatusBadge status={header.status} testID="order-detail-status" />
-          <View style={detailStyles.channel}>
-            <AppIcon
-              name={header.channel === "online" ? "web" : "store-outline"}
-              size={16}
-              color={colors.inkMuted}
-            />
-            <Text style={detailStyles.channelText}>{channelLabel(header.channel, t)}</Text>
-          </View>
+          <ChannelBadge channel={header.channel} testID="order-detail-channel" />
         </View>
         <Text style={detailStyles.total}>
           {formatMoneyMinor(header.totalMinor, header.currency)}
@@ -212,10 +231,21 @@ function OrderDetail({
           <View style={detailStyles.inlineRow}>
             <Text style={detailStyles.inlineLabel}>{t("orderDetail.fulfillment")}</Text>
             <Badge
-              label={fulfillmentStatusLabel(fulfillmentProgress.status)}
+              label={
+                awaitingConfirmation(header, fulfillmentProgress.status)
+                  ? t("status.to_confirm")
+                  : fulfillmentStatusLabel(fulfillmentProgress.status)
+              }
               testID="order-fulfillment-status"
             />
           </View>
+          {header.channel === "online" && header.confirmedAt ? (
+            <InfoRow
+              label={t("orderDetail.confirmed")}
+              value={formatDateTime(header.confirmedAt)}
+              testID="order-confirmed-at"
+            />
+          ) : null}
           {hasDeliveryFee && data.commerce ? (
             <InfoRow
               label={t("orderDetail.deliveryFee", {
@@ -235,9 +265,10 @@ function OrderDetail({
       {/* 2. What can be done now. */}
       {header.channel === "online" ? (
         <OrderOperations
-          key={`${header.id}-${header.status}-${fulfillmentProgress.status}-${data.commerce?.payment?.status ?? ""}`}
+          key={`${header.id}-${header.status}-${header.confirmedAt ?? ""}-${fulfillmentProgress.status}-${data.commerce?.payment?.status ?? ""}`}
           data={data}
           client={client}
+          canConfirm={canConfirm}
           canFulfill={canFulfill}
           canCancel={canCancel}
           canCollect={canCollect}
@@ -253,7 +284,10 @@ function OrderDetail({
       {cancellation ? (
         <DetailCard title={t("orderDetail.cancellation")} testID="order-cancellation">
           <View>
-            <InfoRow label={t("orderDetail.cancelled")} value={cancellation.cancelledAt} />
+            <InfoRow
+              label={t("orderDetail.cancelled")}
+              value={formatDateTime(cancellation.cancelledAt)}
+            />
             {cancellation.reason ? (
               <InfoRow label={t("orderDetail.reason")} value={cancellation.reason} />
             ) : null}
@@ -377,12 +411,11 @@ const useStyles = createThemedStyles((colors) => {
   const detailStyles = StyleSheet.create({
     summaryTop: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       justifyContent: "space-between",
       gap: spacing.md,
     },
-    channel: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-    channelText: { color: colors.inkMuted, ...typography.caption, fontWeight: "700" },
     total: { color: colors.ink, ...typography.display, marginTop: spacing.sm },
     meta: { color: colors.inkMuted, ...typography.caption },
     summaryRows: { marginTop: spacing.sm },
@@ -395,7 +428,12 @@ const useStyles = createThemedStyles((colors) => {
       borderTopWidth: 1,
       borderTopColor: colors.borderSoft,
     },
-    inlineLabel: { color: colors.inkMuted, ...typography.bodySmall, fontWeight: "600" },
+    inlineLabel: {
+      flexShrink: 1,
+      color: colors.inkMuted,
+      ...typography.bodySmall,
+      fontWeight: "600",
+    },
     line: { gap: 2, paddingVertical: spacing.sm },
     lineDivided: { borderTopWidth: 1, borderTopColor: colors.borderSoft },
     lineMain: {
@@ -404,7 +442,13 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "space-between",
       gap: spacing.md,
     },
-    lineName: { flex: 1, color: colors.ink, ...typography.bodySmall, fontWeight: "700" },
+    lineName: {
+      flex: 1,
+      minWidth: 0,
+      color: colors.ink,
+      ...typography.bodySmall,
+      fontWeight: "700",
+    },
     lineTotal: { color: colors.ink, ...typography.bodySmall, fontWeight: "800" },
     lineMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs },
     lineMetaText: { color: colors.inkMuted, ...typography.caption },

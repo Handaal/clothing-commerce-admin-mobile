@@ -1,9 +1,13 @@
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { ThemedStatusBar } from "../src/ui/ThemedStatusBar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { classifyCommerceError } from "../src/commerce/errors";
 import { HomeOperationalFocus } from "../src/home/HomeOperationalFocus";
+import { HomeToday } from "../src/home/HomeToday";
+import { ShopSetupHomeGate } from "../src/onboarding/ShopSetupHomeGate";
+import { invalidateHomeSignals } from "../src/home/signals";
 import { OwnerOverview } from "../src/home/OwnerOverview";
 import { directionalIcon, useI18n } from "../src/i18n";
 import { resolveReportingAdapter } from "../src/reporting/adapter";
@@ -28,7 +32,7 @@ import {
 } from "../src/ui/components";
 import { useDismissibleHint } from "../src/ui/hints";
 import { AppIcon, type AppIconName } from "../src/ui/Icon";
-import { SignInScreen } from "../src/ui/SignInScreen";
+import { NoAccessScreen, SignedOutScreen } from "../src/ui/SignInScreen";
 import { fonts, radius, shadows, spacing, typography } from "../src/ui/theme";
 import { createThemedStyles } from "../src/ui/useTheme";
 import type { MeContextResponse } from "@shifted/clothing-commerce-sdk";
@@ -43,11 +47,11 @@ export default function HomeScreen() {
     case "initializing":
       return (
         <Frame>
-          <LoadingBlock label={t("home.startingClerk")} />
+          <LoadingBlock label={t("home.starting")} />
         </Frame>
       );
     case "signed-out":
-      return <SignInScreen />;
+      return <SignedOutScreen />;
     case "bootstrapping":
       return (
         <Frame>
@@ -65,7 +69,7 @@ export default function HomeScreen() {
         </Frame>
       );
     case "ready":
-      return <ReadyScreen tenantId={state.tenantId} context={state.context} />;
+      return <ReadySetupGate tenantId={state.tenantId} context={state.context} />;
     case "error":
       return <ErrorScreen kind={state.error.kind} message={state.error.message} />;
   }
@@ -86,18 +90,6 @@ function SignOutButton() {
   const { signOut } = useSession();
   const { t } = useI18n();
   return <TextButton label={t("common.signOut")} icon="logout" onPress={() => void signOut()} />;
-}
-
-function NoAccessScreen() {
-  const { t } = useI18n();
-  return (
-    <Frame>
-      <Title>{t("home.noActiveTitle")}</Title>
-      <Body>{t("home.noActiveBody")}</Body>
-      <Divider />
-      <SignOutButton />
-    </Frame>
-  );
 }
 
 function TenantSelectorScreen({ tenants }: { tenants: TenantMembership[] }) {
@@ -122,6 +114,14 @@ function TenantSelectorScreen({ tenants }: { tenants: TenantMembership[] }) {
   );
 }
 
+function ReadySetupGate({ tenantId, context }: { tenantId: string; context: MeContextResponse }) {
+  const { getTenantClient } = useSession();
+  return (
+    <ShopSetupHomeGate client={getTenantClient(tenantId)} context={context}>
+      <ReadyScreen tenantId={tenantId} context={context} />
+    </ShopSetupHomeGate>
+  );
+}
 function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeContextResponse }) {
   const { dashboardStyles } = useStyles();
   const router = useRouter();
@@ -131,6 +131,12 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
   const reportAccess = reportingCapabilities(context);
   const reportingAdapter = reportAccess.canRead ? resolveReportingAdapter(client) : null;
   const supplierAdapter = context.access.suppliers?.canRead ? resolveSupplierAdapter(client) : null;
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = () => {
+    invalidateHomeSignals(client);
+    if (reportingAdapter) invalidateHomeSignals(reportingAdapter);
+    setRefreshKey((value) => value + 1);
+  };
 
   // The three things an owner most often starts from Home. Each appears only when the account can
   // actually do it (guidance only — the service still checks every action).
@@ -164,33 +170,56 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
   }
 
   return (
-    <ScrollScreen wide>
+    <ScrollScreen wide onRefresh={refresh} refreshing={false}>
       <ThemedStatusBar />
       <DashboardHero tenantName={tenantDisplayName(context.tenant.name)} />
 
+      <SearchLauncher onPress={() => router.push("/search")} />
+
       <OnboardingCard />
 
-      {/* 1. Today at a glance */}
+      {/* 1. Today: four numbers and the jobs waiting on the owner. Every tile opens its list. */}
+      <HomeToday
+        client={client}
+        context={context}
+        adapter={reportingAdapter}
+        refreshKey={refreshKey}
+        onOpenSalesToday={() => router.push("/orders?view=today")}
+        onOpenOrdersToShip={() => router.push("/orders?view=to-ship")}
+        onOpenLowStock={() => router.push("/inventory?view=low")}
+        onOpenCustomersOwing={() => router.push("/customers?view=owing")}
+        onOpenCustomersOverdue={() => router.push("/customers?view=overdue")}
+        onOpenReturnRequests={() => router.push("/storefront-returns")}
+        onOpenSyncConflicts={() => router.push("/sync-conflicts")}
+      />
+
+      {/* 2. The 7-day picture */}
       {reportingAdapter ? (
         <OwnerOverview
+          key={`overview-${refreshKey}`}
           adapter={reportingAdapter}
           onOpenReports={() => router.push("/reports")}
-          onOpenProductsReport={() => router.push("/reports/products")}
-          onOpenReturnsReport={() => router.push("/reports/returns")}
+          // Needs attention is worked out over the last 7 days, so its rows open that same period.
+          onOpenProductsReport={() => router.push("/reports/products?range=7-days&view=no-sales")}
+          onOpenReturnsReport={() => router.push("/reports/returns?range=7-days")}
         />
       ) : null}
 
-      {/* 2. Needs attention */}
+      {/* 3. Needs attention: the actual orders, items and balances behind the tiles */}
       <HomeOperationalFocus
+        key={`focus-${refreshKey}`}
         client={client}
         canReadOrders={context.access.orders.canRead}
         canReadInventory={context.access.inventory.canRead}
+        canReadCatalog={context.access.catalog.canRead}
         supplierAdapter={supplierAdapter}
         onOpenOrder={(orderId) => router.push(`/orders/${orderId}`)}
-        onOpenOrders={() => router.push("/orders")}
-        onOpenInventory={() => router.push("/inventory")}
+        onOpenOrders={() => router.push("/orders?view=to-ship")}
+        onOpenInventory={() => router.push("/inventory?view=low")}
         onOpenSupplier={(supplierId) => router.push(`/suppliers/${supplierId}`)}
         onOpenSuppliers={() => router.push("/suppliers")}
+        onOpenCustomer={(customerId) => router.push(`/customers/${customerId}`)}
+        onOpenCustomers={() => router.push("/customers?view=owing")}
       />
 
       {/* 3. Quick actions. Everything else lives in the bottom tabs and the More screen. */}
@@ -241,6 +270,26 @@ function QuickActionCard({ action, riseIndex }: { action: QuickAction; riseIndex
   );
 }
 
+/** Looks like a search box; opens the full search screen (orders, products, customers). */
+function SearchLauncher({ onPress }: { onPress: () => void }) {
+  const { dashboardStyles, colors } = useStyles();
+  const { t } = useI18n();
+  return (
+    <Pressable
+      testID="home-search"
+      accessibilityRole="search"
+      accessibilityLabel={t("search.open")}
+      onPress={onPress}
+      style={({ pressed }) => [dashboardStyles.searchLauncher, pressed && dashboardStyles.pressed]}
+    >
+      <AppIcon name="magnify" size={20} color={colors.inkSubtle} />
+      <Text numberOfLines={1} style={dashboardStyles.searchLauncherText}>
+        {t("search.open")}
+      </Text>
+    </Pressable>
+  );
+}
+
 function DashboardHero({ tenantName }: { tenantName: string }) {
   const { dashboardStyles } = useStyles();
   const { t, isRTL } = useI18n();
@@ -283,22 +332,6 @@ function DashboardHero({ tenantName }: { tenantName: string }) {
               {t("home.ownerWorkspaceBody")}
             </Text>
           </View>
-
-          <View style={dashboardStyles.heroRule}>
-            <View style={dashboardStyles.heroRuleLine} />
-            <View style={dashboardStyles.heroRuleDot} />
-            <View style={dashboardStyles.heroRuleDot} />
-            <View style={dashboardStyles.heroRuleDot} />
-          </View>
-        </View>
-      </View>
-
-      <View
-        style={[dashboardStyles.heroSeal, isRTL && dashboardStyles.heroSealRTL]}
-        accessibilityLabel={tenantName}
-      >
-        <View style={dashboardStyles.heroSealInner}>
-          <Text style={dashboardStyles.heroInitial}>{initial}</Text>
         </View>
       </View>
     </View>
@@ -361,6 +394,24 @@ function ErrorScreen({
 const useStyles = createThemedStyles((colors) => {
   const dashboardStyles = StyleSheet.create({
     quickActions: { gap: spacing.sm },
+    searchLauncher: {
+      minHeight: 50,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: radius.md,
+      backgroundColor: colors.surfaceRaised,
+    },
+    searchLauncherText: {
+      flex: 1,
+      minWidth: 0,
+      color: colors.inkSubtle,
+      ...typography.body,
+      fontWeight: "500",
+    },
     quickAction: {
       minHeight: 56,
       flexDirection: "row",
@@ -382,11 +433,7 @@ const useStyles = createThemedStyles((colors) => {
     },
     quickActionCopy: { flex: 1, minWidth: 0, gap: 2 },
     quickActionTitle: { color: colors.ink, ...typography.cardTitle },
-    heroStage: {
-      position: "relative",
-      paddingTop: 8,
-      paddingBottom: 20,
-    },
+    heroStage: { position: "relative", paddingTop: 8 },
     heroShadow: {
       borderTopLeftRadius: 34,
       borderTopRightRadius: 10,
@@ -395,7 +442,8 @@ const useStyles = createThemedStyles((colors) => {
       ...shadows.raised,
     },
     hero: {
-      minHeight: 192,
+      // Compact on purpose: the owner's numbers, not the banner, should own the first screen.
+      minHeight: 124,
       position: "relative",
       overflow: "hidden",
       justifyContent: "space-between",
@@ -403,10 +451,10 @@ const useStyles = createThemedStyles((colors) => {
       borderTopRightRadius: 10,
       borderBottomRightRadius: 34,
       borderBottomLeftRadius: 10,
-      paddingHorizontal: spacing.xxl,
-      paddingTop: spacing.xl,
-      paddingBottom: 36,
-      gap: spacing.lg,
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.lg,
+      paddingBottom: spacing.xxl,
+      gap: spacing.sm,
       // Intentionally the always-dark brand surface so the hero stays a premium deep-forest showcase in
       // both light and dark themes (its white-on-brand content never inverts).
       backgroundColor: colors.brandFixed,
@@ -458,37 +506,6 @@ const useStyles = createThemedStyles((colors) => {
       backgroundColor: colors.accent,
     },
     heroCopy: { maxWidth: 560, gap: spacing.sm, zIndex: 1 },
-    heroSeal: {
-      position: "absolute",
-      left: 22,
-      bottom: 0,
-      width: 58,
-      height: 58,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 19,
-      borderWidth: 5,
-      borderColor: colors.canvas,
-      backgroundColor: colors.accent,
-      transform: [{ rotate: "-7deg" }],
-      ...shadows.card,
-    },
-    heroSealRTL: { left: undefined, right: 22, transform: [{ rotate: "7deg" }] },
-    heroSealInner: {
-      width: 40,
-      height: 40,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: 13,
-      borderWidth: 1,
-      borderColor: "rgba(255, 255, 255, 0.42)",
-    },
-    heroInitial: {
-      color: colors.white,
-      ...typography.title,
-      fontFamily: fonts.serif,
-      fontWeight: "700",
-    },
     heroEyebrow: {
       color: colors.onBrandDim,
       ...typography.micro,
@@ -507,14 +524,6 @@ const useStyles = createThemedStyles((colors) => {
       ...typography.label,
       fontWeight: "600",
     },
-    heroRule: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingEnd: 72,
-    },
-    heroRuleLine: { width: 52, height: 1, backgroundColor: colors.onBrandVeilStrong },
-    heroRuleDot: { width: 3, height: 3, borderRadius: radius.pill, backgroundColor: colors.accent },
     onboarding: {
       flexDirection: "row",
       alignItems: "flex-start",

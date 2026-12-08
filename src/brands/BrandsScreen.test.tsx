@@ -15,14 +15,11 @@ const mocks = vi.hoisted(() => ({
   setVendorStatus: vi.fn(),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: vi.fn(),
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("../commerce/client", () => ({

@@ -44,8 +44,7 @@ function fakeClient() {
     })),
     adjustInventory: vi.fn(),
     transferInventory: vi.fn(),
-    getCollection: vi.fn(async () => ({ productIds: ["other-product"] })),
-    setCollectionProducts: vi.fn(async () => ({})),
+    setProductCategories: vi.fn(async () => ({})),
     publishProduct: vi.fn(async () => ({})),
   };
   return client;
@@ -68,7 +67,7 @@ function plan(overrides: Partial<NewStockPlan> = {}): NewStockPlan {
       ],
       0,
     ),
-    categoryId: "collection-1",
+    categoryId: "category-slim-fit",
     publish: false,
     ...overrides,
   };
@@ -104,6 +103,14 @@ describe("runReceiveNewStock", () => {
       expect.objectContaining({ status: "active" }),
     );
     expect(client.createVariant).toHaveBeenCalledTimes(2);
+    // Every size carries its Size option. Without it all sizes share the "default" option signature
+    // and the second size is refused by the API (the 2026-11-28 "add item failed" bug).
+    expect(client.createVariant).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: "M", options: [{ name: "Size", value: "M" }] }),
+    );
+    expect(client.createVariant).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: "L", options: [{ name: "Size", value: "L" }] }),
+    );
     expect(client.setVariantPrice).toHaveBeenCalledTimes(2);
     expect(client.setVariantCost).toHaveBeenCalledTimes(2);
     // Only sizes with a quantity get opening stock.
@@ -115,9 +122,9 @@ describe("runReceiveNewStock", () => {
         inventoryLocationId: LOCATION,
       }),
     );
-    // Category membership is appended, never overwritten.
-    expect(client.setCollectionProducts).toHaveBeenCalledWith(
-      expect.objectContaining({ productIds: ["other-product", "product-1"] }),
+    // Filed under the chosen (sub)category in the catalogue category tree.
+    expect(client.setProductCategories).toHaveBeenCalledWith(
+      expect.objectContaining({ productId: "product-1", categoryIds: ["category-slim-fit"] }),
     );
     // A confirmed opening receipt leaves nothing to recover.
     expect(await journal.findRecoverable()).toEqual([]);

@@ -15,17 +15,14 @@ import { createMemoryTenantStorage } from "../src/tenant/storage";
 // Phase 2N supplier runtime acceptance. This suite drives the REAL application UI against the REAL
 // merged Supplier API (SDK 0.9.0). Only the device auth/storage adapters are substituted; bootstrap,
 // `/me/context`, the SDK, HTTP transport and server-side authorization are all real. An out-of-repo
-// orchestration wrapper provisions a disposable loopback API, a Clerk-verifiable session token, and
+// orchestration wrapper provisions a disposable loopback API, a session token, and
 // the variant/location ids used for receiving — exactly as the Phase 2L/2M runtime suites are run.
 // It NEVER targets production. Without that provisioning `beforeAll` throws and the suite does not run.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "runtime-user",
-    sessionId: "runtime-session",
-    getToken: async () => process.env.SUPPLIERS_TEST_TOKEN,
-    signOut: async () => {},
+vi.mock("../src/auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => process.env.SUPPLIERS_TEST_TOKEN ?? null,
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("../src/tenant/secure-storage", () => ({

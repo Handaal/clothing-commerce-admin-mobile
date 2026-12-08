@@ -4,7 +4,7 @@
 
 1. This file and this repo's `README.md`.
 2. The API canonical platform state: `clothing-commerce-api/docs/platform/current-v1-state.md`
-   (verified merged state, invariants, current SDK, deferred decisions, roadmap).
+   (reviewed local state and historical context, invariants, current SDK, deferred decisions, roadmap).
 3. The current SDK README (this repo vendors `@shifted/clothing-commerce-sdk`; see `package.json` for
    the pinned version) and the relevant API domain/phase docs.
 

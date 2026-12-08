@@ -11,14 +11,11 @@ import { createMemoryTenantStorage } from "../src/tenant/storage";
 
 // Only the device's auth/storage adapters are replaced. All bootstrap, SDK, HTTP, authorization,
 // checkout, list and detail requests use the real API and its disposable checkout fixture.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "runtime-user",
-    sessionId: "runtime-session",
-    getToken: async () => process.env.ONLINE_TEST_TOKEN,
-    signOut: async () => {},
+vi.mock("../src/auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => process.env.ONLINE_TEST_TOKEN ?? null,
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("../src/tenant/secure-storage", () => ({

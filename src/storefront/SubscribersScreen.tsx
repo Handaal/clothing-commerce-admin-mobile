@@ -1,11 +1,19 @@
-import type { MeContextResponse, SubscriberListResponse } from "@shifted/clothing-commerce-sdk";
+import type {
+  MeContextResponse,
+  SubscriberListResponse,
+  SubscriberSummary,
+} from "@shifted/clothing-commerce-sdk";
 import { useCallback, useState } from "react";
 import { Share, StyleSheet, Text, View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { errorHeading, isRetryable } from "../products/display";
 import { useSession } from "../session/SessionProvider";
+import { settingsCapabilities } from "../settings/capabilities";
+import { classifyCommerceError } from "../commerce/errors";
+import { useToast } from "../ui/Toast";
 import {
+  ConfirmDialog,
   LoadingBlock,
   Notice,
   PageHeader,
@@ -18,6 +26,7 @@ import {
 import { spacing, typography } from "../ui/theme";
 import { useAsync } from "../ui/useAsync";
 import { createThemedStyles } from "../ui/useTheme";
+import { formatDateTime } from "../i18n/format-date";
 
 export interface SubscribersScreenProps {
   tenantId: string;
@@ -32,11 +41,12 @@ export function subscribersAsText(list: SubscriberListResponse): string {
 
 /**
  * Website → Sign-ups (SDK 0.47): emails left in the website's "drop alerts" form, newest first.
- * Read-only; shown to staff who can read orders (customer contacts). Sending emails happens in the
- * brand's own email tool — "Share list" hands the addresses to it.
+ * Shown to staff who can read orders (customer contacts); settings managers can also remove an address
+ * (SDK 0.68, e.g. when someone asks to be taken off). Sending emails happens in the brand's own email
+ * tool — "Share list" hands the addresses to it.
  */
 export function SubscribersScreen({ tenantId, context, onBack }: SubscribersScreenProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { styles } = useStyles();
   const { getTenantClient } = useSession();
   const client = getTenantClient(tenantId);
@@ -50,6 +60,24 @@ export function SubscribersScreen({ tenantId, context, onBack }: SubscribersScre
   );
   const { state, reload, refresh, refreshing } = useAsync<SubscriberListResponse>(load);
   const [shareFailed, setShareFailed] = useState(false);
+  const toast = useToast();
+  const canRemove = settingsCapabilities(context).canManage;
+  const [removing, setRemoving] = useState<SubscriberSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function remove(subscriber: SubscriberSummary) {
+    setBusy(true);
+    try {
+      await client.removeSubscriber(subscriber.id);
+      toast.success(t("subs.removed", { email: subscriber.email }));
+      reload();
+    } catch (caught) {
+      const classified = classifyCommerceError(caught);
+      toast.error(classified.kind === "forbidden" ? t("subs.removeForbidden") : classified.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!canRead) {
     return (
@@ -68,12 +96,6 @@ export function SubscribersScreen({ tenantId, context, onBack }: SubscribersScre
       setShareFailed(true);
     }
   }
-
-  const dateFormat = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 
   return (
     <ScrollScreen onRefresh={refresh} refreshing={refreshing}>
@@ -136,12 +158,32 @@ export function SubscribersScreen({ tenantId, context, onBack }: SubscribersScre
                     <Text style={styles.email} selectable numberOfLines={1}>
                       {subscriber.email}
                     </Text>
-                    <Text style={styles.meta}>
-                      {dateFormat.format(new Date(subscriber.createdAt))}
-                    </Text>
+                    <Text style={styles.meta}>{formatDateTime(subscriber.createdAt)}</Text>
+                    {canRemove ? (
+                      <TextButton
+                        label={t("subs.remove")}
+                        icon="delete-outline"
+                        testID={`subs-remove-${index}`}
+                        onPress={() => setRemoving(subscriber)}
+                      />
+                    ) : null}
                   </View>
                 ))}
               </Surface>
+              <ConfirmDialog
+                visible={removing !== null}
+                title={t("subs.removeTitle")}
+                message={t("subs.removeMsg", { email: removing?.email ?? "" })}
+                confirmLabel={t("subs.remove")}
+                tone="danger"
+                testID="subs-remove-confirm"
+                onCancel={() => setRemoving(null)}
+                onConfirm={() => {
+                  const target = removing;
+                  setRemoving(null);
+                  if (target && !busy) void remove(target);
+                }}
+              />
             </>
           )}
         </>

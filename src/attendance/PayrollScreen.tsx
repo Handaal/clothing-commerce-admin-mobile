@@ -43,6 +43,9 @@ import {
   type PayrollReportResponse,
   type PayrollSettings,
 } from "./model";
+import { StaffMemberField } from "../staff/StaffMemberField";
+import { DateRangeField } from "../ui/DatePicker";
+import { formatDate, formatDateTime, formatDateTimeOr } from "../i18n/format-date";
 
 export interface PayrollScreenProps {
   tenantId: string;
@@ -60,8 +63,7 @@ export function PayrollScreen({ tenantId, context, onBack }: PayrollScreenProps)
   const client = getTenantClient(tenantId);
   const { t } = useI18n();
   const caps = attendanceCapabilities(context);
-  const [range, setRange] = useState<DateRange>(() => defaultDateRange());
-  const [applied, setApplied] = useState<DateRange>(range);
+  const [applied, setApplied] = useState<DateRange>(() => defaultDateRange());
   const [rangeError, setRangeError] = useState<string | null>(null);
 
   if (!caps.canRead) {
@@ -82,7 +84,7 @@ export function PayrollScreen({ tenantId, context, onBack }: PayrollScreenProps)
     );
   }
 
-  function applyRange() {
+  function applyRange(range: DateRange) {
     const problem = validateDateRange(range);
     setRangeError(problem);
     if (!problem) setApplied({ from: range.from.trim(), to: range.to.trim() });
@@ -98,29 +100,14 @@ export function PayrollScreen({ tenantId, context, onBack }: PayrollScreenProps)
       />
 
       <Surface tone="accent">
-        <SectionHeading title={t("payroll.range")} />
-        <TextField
-          label={t("payroll.from")}
-          value={range.from}
-          onChangeText={(v) => setRange((r) => ({ ...r, from: v }))}
-          placeholder="2026-09-01"
-          testID="payroll-from"
-          autoCapitalize="none"
-        />
-        <TextField
-          label={t("payroll.to")}
-          value={range.to}
-          onChangeText={(v) => setRange((r) => ({ ...r, to: v }))}
-          placeholder="2026-09-30"
-          testID="payroll-to"
-          autoCapitalize="none"
-        />
-        {rangeError ? <Body>{rangeError}</Body> : null}
-        <PrimaryButton
-          label={t("payroll.apply")}
-          icon="calendar-check"
-          testID="payroll-apply"
-          onPress={applyRange}
+        {/* Picking the period applies it straight away — no separate Apply step. */}
+        <DateRangeField
+          label={t("payroll.range")}
+          from={applied.from}
+          to={applied.to}
+          onChange={applyRange}
+          error={rangeError}
+          testID="payroll-range"
         />
       </Surface>
 
@@ -164,7 +151,7 @@ function PayrollReport({
             {state.data.items.map((row) => (
               <SurfaceRow key={row.membershipId} testID={`payroll-row-${row.membershipId}`}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Title>{row.memberDisplayName ?? row.memberEmail ?? row.membershipId}</Title>
+                  <Title>{row.memberDisplayName ?? t("staffPicker.unnamed")}</Title>
                   <Badge label={formatMoneyMinor(row.netPayMinor, row.currency)} tone="success" />
                 </View>
                 <InfoRow label={t("payroll.worked")} value={`${row.workedHours}h`} />
@@ -229,7 +216,10 @@ function Adjustments({
   range,
   canManage,
 }: {
-  client: Pick<TenantCommerceClient, "listAdjustments" | "createAdjustment" | "removeAdjustment">;
+  client: Pick<
+    TenantCommerceClient,
+    "listAdjustments" | "createAdjustment" | "removeAdjustment" | "listStaff"
+  >;
   range: DateRange;
   canManage: boolean;
 }) {
@@ -294,12 +284,11 @@ function Adjustments({
     >
       {canManage ? (
         <Surface testID="payroll-adj-form">
-          <TextField
-            label={t("attendance.membershipId")}
-            value={membershipId}
-            onChangeText={setMembershipId}
-            testID="payroll-adj-membership"
-            autoCapitalize="none"
+          <StaffMemberField
+            client={client}
+            selected={membershipId || null}
+            onSelect={setMembershipId}
+            testIDPrefix="payroll-adj-membership"
           />
           <SelectField
             label={t("payroll.adjType")}
@@ -346,14 +335,14 @@ function Adjustments({
             {state.data.items.map((adj) => (
               <SurfaceRow key={adj.id} testID={`payroll-adj-${adj.id}`}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-                  <Title>{adj.memberDisplayName ?? adj.membershipId}</Title>
+                  <Title>{adj.memberDisplayName ?? t("staffPicker.unnamed")}</Title>
                   <Badge
                     label={t(adj.type === "bonus" ? "payroll.bonus" : "payroll.deduction")}
                     tone={adj.type === "bonus" ? "success" : "danger"}
                   />
                 </View>
                 <InfoRow label={t("payroll.amount")} value={formatMinor(adj.amountMinor)} />
-                <InfoRow label={t("payroll.effective")} value={adj.effectiveDate} />
+                <InfoRow label={t("payroll.effective")} value={formatDate(adj.effectiveDate)} />
                 {adj.reason ? (
                   <InfoRow label={t("payroll.reasonOptional")} value={adj.reason} />
                 ) : null}
@@ -403,11 +392,11 @@ function LeaveLog({
           <View style={{ gap: 8 }}>
             {state.data.items.map((leave) => (
               <SurfaceRow key={leave.id} testID={`payroll-leave-${leave.id}`}>
-                <Title>{leave.memberDisplayName ?? leave.membershipId}</Title>
-                <InfoRow label={t("payroll.leftAt")} value={leave.leftAt} />
+                <Title>{leave.memberDisplayName ?? t("staffPicker.unnamed")}</Title>
+                <InfoRow label={t("payroll.leftAt")} value={formatDateTime(leave.leftAt)} />
                 <InfoRow
                   label={t("payroll.returnedAt")}
-                  value={leave.returnedAt ?? t("attendance.open")}
+                  value={formatDateTimeOr(leave.returnedAt, t("attendance.open"))}
                 />
                 <InfoRow label={t("payroll.leaveMinutes")} value={formatMinutes(leave.minutes)} />
               </SurfaceRow>
@@ -515,7 +504,11 @@ function SettingsEditor({
 
 // ── Compensation ─────────────────────────────────────────────────────────────────────────────────
 
-function CompensationForm({ client }: { client: Pick<TenantCommerceClient, "setCompensation"> }) {
+function CompensationForm({
+  client,
+}: {
+  client: Pick<TenantCommerceClient, "setCompensation" | "listStaff">;
+}) {
   const { t } = useI18n();
   const toast = useToast();
   const [membershipId, setMembershipId] = useState("");
@@ -568,12 +561,11 @@ function CompensationForm({ client }: { client: Pick<TenantCommerceClient, "setC
       icon="account-cash-outline"
     >
       <View testID="payroll-comp-form">
-        <TextField
-          label={t("attendance.membershipId")}
-          value={membershipId}
-          onChangeText={setMembershipId}
-          testID="payroll-comp-membership"
-          autoCapitalize="none"
+        <StaffMemberField
+          client={client}
+          selected={membershipId || null}
+          onSelect={setMembershipId}
+          testIDPrefix="payroll-comp-membership"
         />
         <NumberField
           label={t("payroll.baseSalary")}

@@ -210,12 +210,27 @@ export function DeliveryFeesScreen({
           {storefronts.length > 1 ? (
             <SelectField
               label={t("dlv.brand")}
-              options={storefronts.map((s) => ({ value: s.brandId, label: s.brandName }))}
+              options={storefronts.map((s) => ({
+                value: s.brandId,
+                label: s.isWebsiteBrand
+                  ? `${s.brandName} · ${t("storefront.websiteBrand")}`
+                  : s.brandName,
+              }))}
               selected={selected}
               onSelect={setBrandId}
               testIDPrefix="dlv-brand"
             />
           ) : null}
+          {(() => {
+            const live = storefronts.find((s) => s.isWebsiteBrand);
+            return live && selected && selected !== live.brandId ? (
+              <Notice
+                tone="warning"
+                testID="dlv-not-website-brand"
+                message={t("storefront.notWebsiteBrand", { brand: live.brandName })}
+              />
+            ) : null;
+          })()}
           {selected ? (
             <BrandDeliveryEditor
               key={selected}

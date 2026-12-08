@@ -18,6 +18,7 @@ export {
   buildCreateSaleRequest,
   buildUpdateSaleRequest,
   previewSalePrice,
+  saleSkipsPricesBelow,
   type SaleFormState,
 } from "@shifted/clothing-commerce-sdk";
 
@@ -39,6 +40,8 @@ function saleIssueMessage(field: keyof SaleFormState, issue: FormIssue): string 
       return "Keep the name to 200 characters or fewer.";
     case "percent_range":
       return "Enter a percentage from 0.01 to 100.";
+    case "percent_below_full":
+      return "Enter less than 100% — a sale can't make items free.";
     case "amount_format":
       return "Enter amount off as an amount, for example 25.00.";
     case "amount_too_large":
@@ -47,8 +50,8 @@ function saleIssueMessage(field: keyof SaleFormState, issue: FormIssue): string 
       return "amount off must be greater than zero.";
     case "date_invalid":
       return field === "startsAt"
-        ? "Enter a valid start date, for example 2026-12-01 09:00."
-        : "Enter a valid end date, for example 2026-12-31 23:59.";
+        ? "Choose a valid start date and time."
+        : "Choose a valid end date and time.";
     case "end_before_start":
       return "The sale must end after it starts.";
     default:

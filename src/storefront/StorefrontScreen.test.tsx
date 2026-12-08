@@ -105,7 +105,7 @@ describe("StorefrontScreen", () => {
   it("explains missing access and never calls the settings read when settings are not granted", () => {
     renderScreen(withSettings(null));
 
-    expect(screen.getByText("You don't have access to storefront checkout settings.")).toBeTruthy();
+    expect(screen.getByText("You don't have access to website checkout settings.")).toBeTruthy();
     expect(mocks.getCommerce).not.toHaveBeenCalled();
     // The returns card is part of the settings surface, so it is hidden too.
     expect(screen.queryByTestId("storefront-open-returns")).toBeNull();

@@ -65,7 +65,10 @@ describe("sale form", () => {
     expect(previewSalePrice({ ...EMPTY_SALE_FORM, value: "34" }, 69_000)).toBe(45_540);
     expect(
       previewSalePrice({ ...EMPTY_SALE_FORM, benefitType: "fixed_amount", value: "800" }, 69_000),
-    ).toBe(0);
+    ).toBe(69_000); // SDK 0.68: a sale never makes an item free — it keeps its full price
+    expect(validateSaleForm({ ...EMPTY_SALE_FORM, name: "All", value: "100" }).value).toBe(
+      "Enter less than 100% — a sale can't make items free.",
+    );
   });
 
   it("round-trips a saved sale and derives its live state", () => {
@@ -121,6 +124,12 @@ describe("buy X get Y offer form", () => {
 
 describe("storefront content form", () => {
   const empty = {
+    layout: "split" as const,
+    mobileImage: null,
+    heroProductId: "",
+    heroProductMediaId: "",
+    heroProductLabel: "",
+    heroProductShowPrice: true,
     eyebrow: "",
     title: "",
     subtitle: "",
@@ -153,6 +162,12 @@ describe("storefront content form", () => {
       ctaLabel: null,
       ctaHref: null,
       image: { bucket: "product-media", path: "t/storefront/a.png", altText: null },
+      layout: "split",
+      mobileImage: null,
+      featuredProductId: null,
+      featuredMediaId: null,
+      featuredLabel: null,
+      featuredShowPrice: true,
     });
     expect(request.featuredProductIds).toEqual(["b", "a"]);
   });

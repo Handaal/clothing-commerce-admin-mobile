@@ -36,13 +36,13 @@ export type AccessScopeKind = "tenant" | "brand" | "branch" | "location";
 
 /**
  * A role reference as the UI needs it. Used both as a summary on a staff row/assignment and as an
- * assignable option in the pickers ({@link RoleOption} is the same shape). `permissionSummary` is a
- * short human hint where the adapter can supply one — never an authorization decision.
+ * assignable option in the pickers ({@link RoleOption} is the same shape). `permissionKeys` is what the
+ * role confers, shown in plain language (see permissions.ts) — never an authorization decision.
  */
 export interface RoleSummary {
   id: string;
   label: string;
-  permissionSummary?: string;
+  permissionKeys?: readonly string[];
 }
 
 /** An assignable role option (identical shape to {@link RoleSummary}); named for intent at call sites. */
@@ -65,9 +65,9 @@ export type AccessScopeOption = AccessScopeSummary;
 
 /**
  * One authorization assignment. Authorization is conceptually Role + AccessScope PER assignment — the
- * two are coupled here, never presented as unrelated permanent staff properties. `isProtected` marks an
- * assignment the server may refuse to mutate (e.g. a protected administrator grant); the UI surfaces
- * that as a distinct, non-actionable state rather than silently offering a control that will 403.
+ * two are coupled here, never presented as unrelated permanent staff properties. `isProtected` marks the
+ * Owner assignment, which the server never removes; the UI surfaces that as a distinct, non-actionable
+ * state rather than silently offering a control that will 403.
  */
 export interface StaffAssignment {
   assignmentId: string;
@@ -81,7 +81,6 @@ export interface StaffSummary {
   membershipId: string;
   identityId: string;
   displayName: string;
-  primaryEmail?: string;
   status: MembershipStatus;
   /** At-a-glance role labels for the row. Full role+scope coupling lives on the detail. */
   roleSummaries: RoleSummary[];
@@ -93,7 +92,6 @@ export interface StaffSummary {
 export interface StaffIdentity {
   identityId: string;
   displayName: string;
-  primaryEmail?: string;
   /** Identity lifecycle as the platform reports it (e.g. `active`), surfaced only when supplied. */
   identityStatus?: string;
 }
@@ -106,30 +104,6 @@ export interface StaffDetail {
   assignments: StaffAssignment[];
   createdAt?: string;
   updatedAt?: string;
-}
-
-/**
- * An EXISTING provisioned identity that can be linked to the tenant as staff. Add-Staff is a LINK of an
- * already-provisioned {@link StaffIdentity} — there is no Clerk invitation flow, no password, no email
- * send. Discovered only through the adapter's EXACT-EMAIL lookup (never a directory browse, a
- * display-name search, or raw-UUID entry as the normal UX).
- */
-export interface EligibleIdentity {
-  identityId: string;
-  displayName: string;
-  email?: string;
-  /** Identity lifecycle (e.g. `active`), used to keep an obviously-unusable identity out of selection. */
-  identityStatus: string;
-}
-
-/**
- * The input for creating a membership: link an existing identity with an initial Role + AccessScope.
- * These are IDs the operator picked from adapter-returned options — never fabricated or free-typed.
- */
-export interface AddStaffInput {
-  identityId: string;
-  roleId: string;
-  scopeId: string;
 }
 
 /** The input for adding one Role + AccessScope assignment to an existing membership. */
@@ -145,9 +119,4 @@ export interface RoleScopeAssignmentInput {
 /** A one-line role+scope description, making it clear which role applies at which scope. */
 export function describeAssignment(assignment: StaffAssignment): string {
   return `${assignment.role.label} at ${assignment.scope.label}`;
-}
-
-/** True when the local Add-Staff selection is complete enough to submit (all three IDs chosen). */
-export function isAddStaffComplete(selection: Partial<AddStaffInput>): selection is AddStaffInput {
-  return Boolean(selection.identityId && selection.roleId && selection.scopeId);
 }

@@ -374,17 +374,25 @@ describe("SDK 0.14.0 settings adapter", () => {
     );
     const receipt = await adapter.getReceipt();
     expect(receipt).toMatchObject({
-      businessDisplayName: "Acme",
-      branchAddressLine1: "1 Nile St",
-      footer: "Thank you",
+      businessName: "Acme",
+      branchName: "Cairo",
+      addressLines: ["1 Nile St", "Cairo, Cairo"],
+      branchFooter: "Thank you",
+      design: { footerNote: "", showLogo: true },
     });
-    await adapter.updateReceipt(receipt);
+    vi.mocked(client.updateBranch).mockClear();
+    await adapter.updateReceipt({
+      design: { ...receipt.design, showLogo: false },
+      taxIdentifier: " ",
+    });
     expect(vi.mocked(client.updateBusinessSettings)).toHaveBeenCalledWith(
-      expect.objectContaining({ displayName: "Acme", taxIdentifier: "TAX-1" }),
+      expect.objectContaining({
+        receipt: expect.objectContaining({ showLogo: false }),
+        taxIdentifier: null,
+      }),
     );
-    expect(vi.mocked(client.updateBranch)).toHaveBeenCalledWith(
-      expect.objectContaining({ branchId: id(3), receiptFooter: "Thank you" }),
-    );
+    // The design belongs to the business: saving it never rewrites a branch.
+    expect(vi.mocked(client.updateBranch)).not.toHaveBeenCalled();
   });
 
   it("reuses the canonical idempotency key after an ambiguous network failure", async () => {

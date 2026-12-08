@@ -8,7 +8,6 @@ import { useI18n, type MessageKey } from "../i18n";
 import { useSession } from "../session/SessionProvider";
 import { AppIcon } from "../ui/Icon";
 import {
-  Badge,
   EmptyState,
   FilterChips,
   HeaderIconButton,
@@ -22,8 +21,8 @@ import {
   SectionHeading,
   SkeletonRows,
   SummaryStrip,
-  Surface,
   TextButton,
+  StatusBadge,
 } from "../ui/components";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
@@ -107,7 +106,9 @@ function ProductsListContent({
     () => client.listProducts(statusFilter === "all" ? undefined : { status: statusFilter }),
     [client, statusFilter],
   );
-  const { state, reload, refresh, refreshing } = useAsync<ProductListResponse>(load);
+  const { state, reload, refresh, refreshing } = useAsync<ProductListResponse>(load, {
+    live: true,
+  });
 
   // Pages fetched beyond the first via "Load more". Reset whenever the status filter changes (the
   // first page is re-fetched for the new filter) or on a pull-to-refresh.
@@ -193,13 +194,6 @@ function ProductsListContent({
           ) : undefined
         }
       />
-
-      <Surface tone="brand" style={styles.catalogOverview}>
-        <View style={styles.overviewCopy}>
-          <Text style={styles.overviewTitle}>{t("products.workspaceTitle")}</Text>
-          <Text style={styles.overviewBody}>{t("products.workspaceBody")}</Text>
-        </View>
-      </Surface>
 
       {state.status === "success" && allItems.length > 0 ? (
         <SearchField
@@ -336,7 +330,10 @@ function ProductRow({
   onOpen: () => void;
 }) {
   const { styles, colors } = useStyles();
-  const observation = useProductObservation(product.id);
+  const observed = useProductObservation(product.id);
+  // SDK 0.68: the list reports publication; a publish/unpublish this session (observed) is newer.
+  const storefrontStatus = observed?.storefrontStatus ?? product.storefrontStatus;
+  const observation = storefrontStatus ? { ...observed, storefrontStatus } : observed;
   const publication = describePublication(observation);
   const { t } = useI18n();
   return (
@@ -356,28 +353,27 @@ function ProductRow({
             ) : null}
           </View>
         </View>
-        <Badge label={product.status} testID={`product-status-${product.id}`} />
+        <StatusBadge status={product.status} testID={`product-status-${product.id}`} />
       </View>
-      <View style={styles.publicationRow}>
-        <AppIcon
-          name={observation?.storefrontStatus === "published" ? "web-check" : "web"}
-          size={17}
-          color={observation?.storefrontStatus === "published" ? colors.success : colors.inkSubtle}
-        />
-        <Text numberOfLines={1} style={styles.publicationText}>
-          {publication}
-        </Text>
-      </View>
+      {/* Only a known website state earns a line; "unknown" is noise on every row. */}
+      {observation?.storefrontStatus ? (
+        <View style={styles.publicationRow}>
+          <AppIcon
+            name={observation.storefrontStatus === "published" ? "web-check" : "web"}
+            size={17}
+            color={observation.storefrontStatus === "published" ? colors.success : colors.inkSubtle}
+          />
+          <Text numberOfLines={1} style={styles.publicationText}>
+            {publication}
+          </Text>
+        </View>
+      ) : null}
     </PressableRow>
   );
 }
 
 const useStyles = createThemedStyles((colors) => {
   const styles = StyleSheet.create({
-    catalogOverview: { gap: spacing.lg },
-    overviewCopy: { gap: spacing.sm },
-    overviewTitle: { color: colors.ink, ...typography.sectionTitle },
-    overviewBody: { color: colors.inkMuted, ...typography.body },
     listControls: { gap: spacing.sm },
     productRowTop: { flexDirection: "row", alignItems: "center", gap: spacing.md },
     productIcon: {

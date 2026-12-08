@@ -17,11 +17,12 @@ import {
 } from "../ui/components";
 import { spacing } from "../ui/theme";
 import { useToast } from "../ui/Toast";
+import { awaitingConfirmation } from "./fulfillment";
 import { describeOrderWriteError, type DescribedOrderWriteError } from "./write-errors";
 
 export type OrderOperationsClient = Pick<
   TenantCommerceClient,
-  "fulfillOrder" | "cancelOrder" | "collectOrderPayment"
+  "confirmOrder" | "fulfillOrder" | "cancelOrder" | "collectOrderPayment"
 >;
 
 /** Units still to ship per line number (only lines with a remainder). Display/input helper only. */
@@ -43,10 +44,10 @@ function defaults(detail: OrderDetailResponse): Record<number, string> {
   );
 }
 
-type Operation = "fulfil" | "cancel" | "collect";
+type Operation = "confirm" | "fulfil" | "cancel" | "collect";
 
 /**
- * Staff actions on an ONLINE order: ship items (orders.fulfill + inventory.issue — the API takes the stock
+ * Staff actions on an ONLINE order: record that the customer confirmed it (first, SDK 0.66), then ship items (orders.fulfill + inventory.issue — the API takes the stock
  * from the location holding it for the order) and cancel an order nothing has shipped from (orders.cancel —
  * releases the held stock). Shown only when `/me/context` advertises the grant; the API still authorizes
  * every request. One idempotency key per confirmed intent: an ambiguous network failure retries with the
@@ -57,6 +58,7 @@ type Operation = "fulfil" | "cancel" | "collect";
 export function OrderOperations({
   data,
   client,
+  canConfirm = false,
   canFulfill,
   canCancel,
   canCollect = false,
@@ -66,6 +68,7 @@ export function OrderOperations({
 }: {
   data: OrderDetailResponse;
   client: OrderOperationsClient;
+  canConfirm?: boolean;
   canFulfill: boolean;
   canCancel: boolean;
   canCollect?: boolean;
@@ -86,7 +89,9 @@ export function OrderOperations({
 
   const remaining = useMemo(() => remainingByLine(data), [data]);
   const placed = data.header.status === "placed" && data.header.channel === "online";
-  const showFulfil = placed && canFulfill && remaining.size > 0;
+  const toConfirm = awaitingConfirmation(data.header, data.fulfillmentProgress.status);
+  const showConfirm = toConfirm && canConfirm;
+  const showFulfil = placed && !toConfirm && canFulfill && remaining.size > 0;
   const showCancel = placed && canCancel && data.fulfillmentProgress.status === "unfulfilled";
   const codPayment =
     data.commerce?.payment?.method === "cash_on_delivery" ? data.commerce.payment : null;
@@ -119,7 +124,7 @@ export function OrderOperations({
     return { lines, invalid, units, all };
   }, [remaining, ship]);
 
-  if (!showFulfil && !showCancel && !showCollect) return null;
+  if (!showConfirm && !showFulfil && !showCancel && !showCollect) return null;
 
   const run = async (operation: Operation) => {
     setConfirm(null);
@@ -132,37 +137,41 @@ export function OrderOperations({
     const idempotencyKey = pendingKey.current.key;
     try {
       const next =
-        operation === "fulfil"
-          ? await client.fulfillOrder({
-              orderId: data.header.id,
-              idempotencyKey,
-              lines: plan.lines,
-            })
-          : operation === "collect"
-            ? await client.collectOrderPayment({ orderId: data.header.id, idempotencyKey })
-            : await client.cancelOrder({
+        operation === "confirm"
+          ? await client.confirmOrder({ orderId: data.header.id, idempotencyKey })
+          : operation === "fulfil"
+            ? await client.fulfillOrder({
                 orderId: data.header.id,
                 idempotencyKey,
-                ...(reason.trim() ? { reason: reason.trim() } : {}),
-              });
+                lines: plan.lines,
+              })
+            : operation === "collect"
+              ? await client.collectOrderPayment({ orderId: data.header.id, idempotencyKey })
+              : await client.cancelOrder({
+                  orderId: data.header.id,
+                  idempotencyKey,
+                  ...(reason.trim() ? { reason: reason.trim() } : {}),
+                });
       pendingKey.current = null;
       setShip(defaults(next));
       setReason("");
       onUpdated(next);
       toast.success(
-        operation === "cancel"
-          ? t("orderOps.cancelledToast", { number: next.header.orderNumber })
-          : operation === "collect"
-            ? t("orderOps.collectedToast", {
-                number: next.header.orderNumber,
-                amount: formatMoneyMinor(
-                  next.commerce?.payment?.amountMinor ?? next.header.totalMinor,
-                  next.header.currency,
-                ),
-              })
-            : next.fulfillmentProgress.status === "fulfilled"
-              ? t("orderOps.fulfilledToast", { number: next.header.orderNumber })
-              : t("orderOps.partialToast", { number: next.header.orderNumber }),
+        operation === "confirm"
+          ? t("orderOps.confirmedToast", { number: next.header.orderNumber })
+          : operation === "cancel"
+            ? t("orderOps.cancelledToast", { number: next.header.orderNumber })
+            : operation === "collect"
+              ? t("orderOps.collectedToast", {
+                  number: next.header.orderNumber,
+                  amount: formatMoneyMinor(
+                    next.commerce?.payment?.amountMinor ?? next.header.totalMinor,
+                    next.header.currency,
+                  ),
+                })
+              : next.fulfillmentProgress.status === "fulfilled"
+                ? t("orderOps.fulfilledToast", { number: next.header.orderNumber })
+                : t("orderOps.partialToast", { number: next.header.orderNumber }),
       );
     } catch (error) {
       const described = describeOrderWriteError(classifyCommerceError(error));
@@ -175,7 +184,15 @@ export function OrderOperations({
 
   return (
     <Surface tone="accent" testID="order-operations">
-      <SectionHeading title={showCollect ? t("orderOps.collectTitle") : t("orderOps.title")} />
+      <SectionHeading
+        title={t(
+          toConfirm
+            ? "orderOps.confirmTitle"
+            : showCollect
+              ? "orderOps.collectTitle"
+              : "orderOps.title",
+        )}
+      />
 
       {failure ? (
         <Notice
@@ -202,6 +219,19 @@ export function OrderOperations({
             ) : undefined
           }
         />
+      ) : null}
+
+      {showConfirm ? (
+        <View style={styles.block}>
+          <Body>{t("orderOps.confirmBody")}</Body>
+          <PrimaryButton
+            label={t("orderOps.confirm")}
+            icon="check-circle-outline"
+            testID="order-confirm"
+            disabled={busy}
+            onPress={() => void run("confirm")}
+          />
+        </View>
       ) : null}
 
       {showFulfil ? (

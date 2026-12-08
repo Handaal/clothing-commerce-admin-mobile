@@ -13,6 +13,7 @@ import { createMemoryTenantStorage } from "../tenant/storage";
 import { PayrollScreen } from "./PayrollScreen";
 
 const mocks = vi.hoisted(() => ({
+  listStaff: vi.fn(),
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
   getPayrollReport: vi.fn(),
@@ -23,17 +24,13 @@ const mocks = vi.hoisted(() => ({
   getPayrollSettings: vi.fn(),
   updatePayrollSettings: vi.fn(),
   setCompensation: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -42,6 +39,7 @@ vi.mock("../commerce/client", () => ({
     getMyTenants: mocks.getMyTenants,
     withTenant: (tenantId: string) => ({
       tenantId,
+      listStaff: mocks.listStaff,
       getContext: mocks.getContext,
       getPayrollReport: mocks.getPayrollReport,
       listAdjustments: mocks.listAdjustments,
@@ -120,6 +118,10 @@ function renderScreen(context?: ReturnType<typeof meContext>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.listStaff.mockResolvedValue({
+    items: [{ membershipId: MEMBERSHIP_A, displayName: "Layla Hassan", position: null }],
+    pageInfo: { nextCursor: null, hasMore: false },
+  });
   mocks.getMyTenants.mockResolvedValue([tenant(TENANT_A, "Acme", MEMBERSHIP_A)]);
   mocks.getContext.mockResolvedValue(meContext(TENANT_A));
   mocks.getPayrollReport.mockResolvedValue(payrollReport());
@@ -152,9 +154,7 @@ describe("PayrollScreen", () => {
 
   it("creates a bonus adjustment", async () => {
     renderScreen();
-    fireEvent.change(await screen.findByTestId("payroll-adj-membership"), {
-      target: { value: MEMBERSHIP_A },
-    });
+    fireEvent.click(await screen.findByTestId(`payroll-adj-membership-${MEMBERSHIP_A}`));
     fireEvent.change(screen.getByTestId("payroll-adj-amount"), { target: { value: "50" } });
     fireEvent.click(screen.getByTestId("payroll-adj-submit"));
     await waitFor(() => expect(mocks.createAdjustment).toHaveBeenCalledTimes(1));
@@ -180,9 +180,7 @@ describe("PayrollScreen", () => {
 
   it("sets compensation for a member", async () => {
     renderScreen();
-    fireEvent.change(await screen.findByTestId("payroll-comp-membership"), {
-      target: { value: MEMBERSHIP_A },
-    });
+    fireEvent.click(await screen.findByTestId(`payroll-comp-membership-${MEMBERSHIP_A}`));
     fireEvent.change(screen.getByTestId("payroll-comp-base"), { target: { value: "2000" } });
     fireEvent.change(screen.getByTestId("payroll-comp-ot"), { target: { value: "15" } });
     fireEvent.change(screen.getByTestId("payroll-comp-hours"), { target: { value: "40" } });

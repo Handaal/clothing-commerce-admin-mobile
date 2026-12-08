@@ -1,12 +1,16 @@
-import type { OrderListResponse, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
+import type {
+  CustomerDue,
+  OrderListResponse,
+  TenantCommerceClient,
+} from "@shifted/clothing-commerce-sdk";
 import { useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, endAlign, useI18n } from "../i18n";
-import { loadAllInventory, type InventoryItem } from "../inventory/load";
-import { loadAllOrders } from "../orders/load";
+import { DEFAULT_LOW_STOCK_THRESHOLD, type InventoryWithThreshold } from "../inventory/load";
 import { formatOrderDate } from "../orders/display";
 import { formatMoneyMinor } from "../products/display";
+import { formatDate } from "../i18n/format-date";
 import type { SupplierAdapter } from "../suppliers/adapter";
 import type { SupplierDue } from "../suppliers/ledger";
 import {
@@ -21,20 +25,31 @@ import { AppIcon, type AppIconName } from "../ui/Icon";
 import { spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync, type AsyncState } from "../ui/useAsync";
+import {
+  loadCustomerDuesSignal,
+  loadInventorySignal,
+  loadOrdersToShip,
+  loadProductStatusSignal,
+  lowStockRows,
+} from "./signals";
 
-const LOW_STOCK_DISPLAY_THRESHOLD = 5;
 const HOME_LIST_LIMIT = 3;
 
 interface HomeOperationalFocusProps {
   client: TenantCommerceClient;
   canReadOrders: boolean;
   canReadInventory: boolean;
+  /** Lets archived products be left out of the running-low list (as the Stock screen does). */
+  canReadCatalog?: boolean;
   supplierAdapter: SupplierAdapter | null;
   onOpenOrder: (orderId: string) => void;
   onOpenOrders: () => void;
   onOpenInventory: () => void;
   onOpenSupplier: (supplierId: string) => void;
   onOpenSuppliers: () => void;
+  /** Customers who owe installment balances (orders.read). Omit to hide the section. */
+  onOpenCustomer?: (customerId: string) => void;
+  onOpenCustomers?: () => void;
 }
 
 interface PlacedOrdersSnapshot {
@@ -50,18 +65,21 @@ interface PlacedOrdersSnapshot {
 
 /**
  * Compact operational signals for the owner dashboard. Every value comes from an existing SDK read;
- * the low-stock threshold is explicitly presentation-only and never becomes an inventory rule.
+ * the low-stock threshold is the business's saved setting, carried by the inventory list response.
  */
 export function HomeOperationalFocus({
   client,
   canReadOrders,
   canReadInventory,
+  canReadCatalog = false,
   supplierAdapter,
   onOpenOrder,
   onOpenOrders,
   onOpenInventory,
   onOpenSupplier,
   onOpenSuppliers,
+  onOpenCustomer,
+  onOpenCustomers,
 }: HomeOperationalFocusProps) {
   const { styles } = useStyles();
   const { t } = useI18n();
@@ -69,9 +87,8 @@ export function HomeOperationalFocus({
   // are already complete at the till). Falls back to the latest placed orders on an older server.
   const loadPlacedOrders = useCallback(async (): Promise<PlacedOrdersSnapshot> => {
     if (!canReadOrders) return { items: [], hasMore: false, mode: "placed", total: 0 };
-    const online = await loadAllOrders(client, { channel: "online", status: "placed" });
-    if (online.every((order) => order.fulfillmentStatus !== undefined)) {
-      const queue = online.filter((order) => order.fulfillmentStatus !== "fulfilled").reverse();
+    const { items: queue, supported } = await loadOrdersToShip(client);
+    if (supported) {
       return {
         items: queue.slice(0, HOME_LIST_LIMIT),
         hasMore: queue.length > HOME_LIST_LIMIT,
@@ -88,19 +105,45 @@ export function HomeOperationalFocus({
     };
   }, [canReadOrders, client]);
   const loadInventory = useCallback(
-    () => (canReadInventory ? loadAllInventory(client) : Promise.resolve<InventoryItem[]>([])),
-    [canReadInventory, client],
+    (): Promise<InventoryWithThreshold> =>
+      canReadInventory
+        ? Promise.all([
+            loadInventorySignal(client),
+            loadProductStatusSignal(client, canReadCatalog),
+          ]).then(([data, statuses]) => ({
+            items: lowStockRows(data, statuses),
+            lowStockThreshold: data.lowStockThreshold,
+          }))
+        : Promise.resolve<InventoryWithThreshold>({
+            items: [],
+            lowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD,
+          }),
+    [canReadCatalog, canReadInventory, client],
   );
   const loadSupplierDues = useCallback(
     () => (supplierAdapter ? supplierAdapter.supplierDues() : Promise.resolve<SupplierDue[]>([])),
     [supplierAdapter],
   );
 
-  const orders = useAsync(loadPlacedOrders);
-  const inventory = useAsync(loadInventory);
-  const dues = useAsync(loadSupplierDues);
+  const showCustomerDues = canReadOrders && onOpenCustomer !== undefined;
+  const loadCustomerDues = useCallback(
+    async (): Promise<CustomerDue[]> => (showCustomerDues ? loadCustomerDuesSignal(client) : []),
+    [client, showCustomerDues],
+  );
+  const customerDues = useAsync(loadCustomerDues, { live: true });
+  const orders = useAsync(loadPlacedOrders, { live: true });
+  const inventory = useAsync(loadInventory, { live: true });
+  const dues = useAsync(loadSupplierDues, { live: true });
 
   const hasAnyDomain = canReadOrders || canReadInventory || supplierAdapter !== null;
+  // A balance group with nothing owed adds only a "nothing here" line, so it stays hidden.
+  const customerDuesEmpty =
+    customerDues.state.status === "success" &&
+    customerDues.state.data.every((due) => due.outstandingMinor <= 0);
+  const supplierDuesEmpty =
+    dues.state.status === "success" && dues.state.data.every((due) => due.outstandingMinor <= 0);
+  const showCustomerGroup = showCustomerDues && !customerDuesEmpty;
+  const showSupplierGroup = supplierAdapter !== null && !supplierDuesEmpty;
   if (!hasAnyDomain) return null;
 
   return (
@@ -137,11 +180,28 @@ export function HomeOperationalFocus({
           </OperationalGroup>
         ) : null}
 
-        {(canReadOrders || canReadInventory) && supplierAdapter ? (
+        {showCustomerGroup ? (
+          <>
+            <Divider style={styles.divider} />
+            <OperationalGroup
+              icon="cash-clock"
+              title={t("home.customerDues")}
+              actionLabel={t("home.openCustomers")}
+              onAction={onOpenCustomers ?? (() => undefined)}
+            >
+              <CustomerDuesContent
+                state={customerDues.state}
+                onOpenCustomer={onOpenCustomer ?? (() => undefined)}
+              />
+            </OperationalGroup>
+          </>
+        ) : null}
+
+        {(canReadOrders || canReadInventory) && showSupplierGroup ? (
           <Divider style={styles.divider} />
         ) : null}
 
-        {supplierAdapter ? (
+        {showSupplierGroup && supplierAdapter ? (
           <OperationalGroup
             icon="truck-outline"
             title={t("home.supplierDues")}
@@ -239,13 +299,14 @@ function OrdersContent({
   );
 }
 
-function InventoryContent({ state }: { state: AsyncState<InventoryItem[]> }) {
+function InventoryContent({ state }: { state: AsyncState<InventoryWithThreshold> }) {
   const { styles } = useStyles();
   const { t } = useI18n();
   if (state.status === "loading") return <LoadingBlock label={t("home.loadingLowStock")} />;
   if (state.status === "error") return <CompactUnavailable />;
-  const lowStock = state.data
-    .filter((item) => item.onHand <= LOW_STOCK_DISPLAY_THRESHOLD)
+  const { lowStockThreshold } = state.data;
+  const lowStock = state.data.items
+    .filter((item) => item.onHand <= lowStockThreshold)
     .sort((left, right) => left.onHand - right.onHand)
     .slice(0, HOME_LIST_LIMIT);
   if (lowStock.length === 0) return <CompactEmpty message={t("home.noLowStockRows")} />;
@@ -266,7 +327,57 @@ function InventoryContent({ state }: { state: AsyncState<InventoryItem[]> }) {
           </Text>
         </View>
       ))}
-      <Text style={styles.thresholdNote}>{t("home.lowStockThresholdNote")}</Text>
+      <Text style={styles.thresholdNote}>
+        {t("home.lowStockThresholdNote", { count: lowStockThreshold })}
+      </Text>
+    </View>
+  );
+}
+
+/** Overdue first (promised date passed), then the biggest balances. */
+function CustomerDuesContent({
+  state,
+  onOpenCustomer,
+}: {
+  state: AsyncState<CustomerDue[]>;
+  onOpenCustomer: (customerId: string) => void;
+}) {
+  const { styles } = useStyles();
+  const { t } = useI18n();
+  if (state.status === "loading") return <LoadingBlock label={t("home.loadingCustomerDues")} />;
+  if (state.status === "error") return <CompactUnavailable />;
+  const owing = state.data
+    .filter((due) => due.outstandingMinor > 0)
+    .sort(
+      (left, right) =>
+        Number(right.isOverdue) - Number(left.isOverdue) ||
+        right.outstandingMinor - left.outstandingMinor,
+    );
+  if (owing.length === 0) return <CompactEmpty message={t("home.noCustomerDues")} />;
+  const overdue = owing.filter((due) => due.isOverdue).length;
+  return (
+    <View style={styles.compactList}>
+      {overdue > 0 ? (
+        <Text style={styles.overdueNote} testID="home-customer-overdue-count">
+          {t("home.customersOverdue", { count: overdue })}
+        </Text>
+      ) : null}
+      {owing.slice(0, HOME_LIST_LIMIT).map((due) => (
+        <CompactPressableRow
+          key={due.customerId}
+          testID={`home-customer-due-${due.customerId}`}
+          title={due.customerName}
+          detail={
+            due.isOverdue
+              ? t("home.customerOverdue")
+              : due.nextDueDate
+                ? t("home.customerPayBy", { date: formatDate(due.nextDueDate) })
+                : due.phone
+          }
+          trailing={formatMoneyMinor(due.outstandingMinor, due.currency ?? "EGP")}
+          onPress={() => onOpenCustomer(due.customerId)}
+        />
+      ))}
     </View>
   );
 }
@@ -384,6 +495,12 @@ const useStyles = createThemedStyles((colors) => {
     groupTitle: { flexShrink: 1, color: colors.ink, ...typography.cardTitle },
     divider: { marginVertical: spacing.sm },
     compactList: { gap: 0 },
+    overdueNote: {
+      ...typography.caption,
+      color: colors.danger,
+      fontWeight: "700",
+      paddingVertical: spacing.xs,
+    },
     compactRow: {
       minHeight: 56,
       flexDirection: "row",

@@ -3,13 +3,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CatalogImageField, type CatalogImageClient } from "./CatalogImageField";
-import type { PickedImage } from "./media";
+import { UnsupportedImageError, type PickedImage } from "./media";
 
 afterEach(cleanup);
 
 const picked: PickedImage = { body: "bytes", contentType: "image/webp", fileName: "cover.webp" };
 
-function setup(image: { bucket: string; path: string; altText: string | null } | null = null) {
+function setup(
+  image: { bucket: string; path: string; altText: string | null } | null = null,
+  imagePicker: () => Promise<PickedImage | null> = async () => picked,
+) {
   const client = {
     createCatalogImageIntent: vi.fn(async () => ({
       bucket: "product-media",
@@ -28,7 +31,7 @@ function setup(image: { bucket: string; path: string; altText: string | null } |
       hint="Shown on the card."
       image={image}
       onSave={onSave}
-      imagePicker={async () => picked}
+      imagePicker={imagePicker}
       fetchImpl={fetchImpl}
       testID="cover"
     />,
@@ -37,6 +40,16 @@ function setup(image: { bucket: string; path: string; altText: string | null } |
 }
 
 describe("CatalogImageField", () => {
+  it("explains an unsupported file type instead of silently doing nothing", async () => {
+    const { client, onSave } = setup(null, async () => {
+      throw new UnsupportedImageError("image/heic");
+    });
+    fireEvent.click(screen.getByTestId("cover-pick"));
+    expect((await screen.findByTestId("cover-error")).textContent).toMatch(/isn't supported/i);
+    expect(client.createCatalogImageIntent).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("uploads to the server-chosen destination and saves it", async () => {
     const { client, onSave, fetchImpl } = setup();
     expect(screen.getByText("No image yet — the website uses a product photo.")).toBeDefined();

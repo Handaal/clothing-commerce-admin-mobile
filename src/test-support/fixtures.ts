@@ -36,8 +36,6 @@ import type {
   AssignableStaffRolesResponse as SdkAssignableStaffRolesResponse,
   AssignableStaffScope as SdkAssignableStaffScope,
   AssignableStaffScopesResponse as SdkAssignableStaffScopesResponse,
-  EligibleIdentitiesResponse as SdkEligibleIdentitiesResponse,
-  EligibleIdentity as SdkEligibleIdentity,
   StaffAssignment as SdkStaffAssignment,
   StaffDetail as SdkStaffDetail,
   StaffListResponse as SdkStaffListResponse,
@@ -52,7 +50,6 @@ import type { Supplier, SupplierReceipt, SupplierSummary } from "../suppliers/mo
 import type { StaffAdapter } from "../staff/adapter";
 import type {
   AccessScopeOption as StaffScopeOption,
-  EligibleIdentity,
   RoleOption as StaffRoleOption,
   StaffAssignment,
   StaffDetail,
@@ -367,7 +364,11 @@ export function inventoryList(
   items: InventoryListResponse["items"],
   pageInfo: Partial<InventoryListResponse["pageInfo"]> = {},
 ): InventoryListResponse {
-  return { items, pageInfo: { nextCursor: null, hasMore: false, ...pageInfo } };
+  return {
+    items,
+    pageInfo: { nextCursor: null, hasMore: false, ...pageInfo },
+    lowStockThreshold: 5,
+  };
 }
 
 export const ORDER_A = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -877,7 +878,7 @@ export function roleOption(overrides: Partial<StaffRoleOption> = {}): StaffRoleO
   return {
     id: ROLE_MANAGER,
     label: "Branch Manager",
-    permissionSummary: "Manage catalog, inventory and orders",
+    permissionKeys: ["catalog.read", "inventory.read", "orders.read"],
     ...overrides,
   };
 }
@@ -915,7 +916,6 @@ export function staffSummary(overrides: Partial<StaffSummary> = {}): StaffSummar
     membershipId: MEMBERSHIP_STAFF_A,
     identityId: IDENTITY_A,
     displayName: "Layla Hassan",
-    primaryEmail: "layla@acme.example",
     status: "active",
     roleSummaries: [{ id: ROLE_MANAGER, label: "Branch Manager" }],
     scopeSummaries: [{ id: SCOPE_BRANCH, label: "Downtown Branch", kind: "branch", targets: [] }],
@@ -929,23 +929,12 @@ export function staffDetail(overrides: Partial<StaffDetail> = {}): StaffDetail {
     identity: {
       identityId: IDENTITY_A,
       displayName: "Layla Hassan",
-      primaryEmail: "layla@acme.example",
       identityStatus: "active",
     },
     status: "active",
     assignments: [staffAssignment()],
     createdAt: "2026-08-01T09:00:00.000Z",
     updatedAt: "2026-09-10T09:00:00.000Z",
-    ...overrides,
-  };
-}
-
-export function eligibleIdentity(overrides: Partial<EligibleIdentity> = {}): EligibleIdentity {
-  return {
-    identityId: IDENTITY_B,
-    displayName: "Omar Fathy",
-    email: "omar@acme.example",
-    identityStatus: "active",
     ...overrides,
   };
 }
@@ -960,18 +949,6 @@ export function fakeStaffAdapter(overrides: Partial<StaffAdapter> = {}): StaffAd
   return {
     listStaff: async () => page([staffSummary()]),
     getStaff: async () => staffDetail(),
-    findEligibleIdentitiesByEmail: async () => [eligibleIdentity()],
-    createStaffMembership: async (identityId) =>
-      staffDetail({
-        membershipId: MEMBERSHIP_STAFF_A,
-        identity: {
-          identityId,
-          displayName: "Omar Fathy",
-          primaryEmail: "omar@acme.example",
-          identityStatus: "active",
-        },
-        assignments: [],
-      }),
     updateMembershipStatus: async (membershipId, status) => staffDetail({ membershipId, status }),
     assignRoleScope: async (membershipId, input) =>
       staffDetail({
@@ -1057,24 +1034,6 @@ export function sdkStaffListResponse(
   pageInfo: Partial<SdkStaffListResponse["pageInfo"]> = {},
 ): SdkStaffListResponse {
   return { items, pageInfo: { nextCursor: null, hasMore: false, ...pageInfo } };
-}
-
-export function sdkEligibleIdentity(
-  overrides: Partial<SdkEligibleIdentity> = {},
-): SdkEligibleIdentity {
-  return {
-    identityId: IDENTITY_B,
-    displayName: "Omar Fathy",
-    primaryEmail: "omar@acme.example",
-    status: "active",
-    ...overrides,
-  };
-}
-
-export function sdkEligibleIdentitiesResponse(
-  items: SdkEligibleIdentity[] = [sdkEligibleIdentity()],
-): SdkEligibleIdentitiesResponse {
-  return { items };
 }
 
 // ---------------------------------------------------------------------------------------------------

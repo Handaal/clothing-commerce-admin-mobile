@@ -21,10 +21,11 @@ import {
   Surface,
   SurfaceRow,
   TextButton,
-  TextField,
   Title,
 } from "../ui/components";
 import { useAsync } from "../ui/useAsync";
+import { DateTimeField } from "../ui/DatePicker";
+import { parseDateTime, todayIsoDay } from "../ui/date-picker-model";
 import { useToast } from "../ui/Toast";
 import {
   attendanceCapabilities,
@@ -32,6 +33,8 @@ import {
   type AttendanceListResponse,
   type MyAttendanceResponse,
 } from "./model";
+import { StaffMemberField } from "../staff/StaffMemberField";
+import { formatDateTime, formatDateTimeOr } from "../i18n/format-date";
 
 export interface AttendanceScreenProps {
   tenantId: string;
@@ -140,7 +143,9 @@ function MyAttendance({
             <>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <Badge label={t("attendance.clockedIn")} tone="success" />
-                <Body>{t("attendance.since", { when: state.data.openEntry.clockIn })}</Body>
+                <Body>
+                  {t("attendance.since", { when: formatDateTime(state.data.openEntry.clockIn) })}
+                </Body>
               </View>
               <PrimaryButton
                 label={busy ? t("common.saving") : t("attendance.clockOut")}
@@ -169,10 +174,10 @@ function MyAttendance({
           />
           {state.data.entries.map((entry) => (
             <SurfaceRow key={entry.id} testID={`attendance-my-entry-${entry.id}`}>
-              <InfoRow label={t("attendance.clockInLabel")} value={entry.clockIn} />
+              <InfoRow label={t("attendance.clockInLabel")} value={formatDateTime(entry.clockIn)} />
               <InfoRow
                 label={t("attendance.clockOutLabel")}
-                value={entry.clockOut ?? t("attendance.open")}
+                value={formatDateTimeOr(entry.clockOut, t("attendance.open"))}
               />
               <InfoRow label={t("attendance.worked")} value={formatMinutes(entry.workedMinutes)} />
             </SurfaceRow>
@@ -239,7 +244,11 @@ function WorkforceRoster({
 }: {
   client: Pick<
     TenantCommerceClient,
-    "listAttendance" | "addAttendanceEntry" | "updateAttendanceEntry" | "removeAttendanceEntry"
+    | "listAttendance"
+    | "addAttendanceEntry"
+    | "updateAttendanceEntry"
+    | "removeAttendanceEntry"
+    | "listStaff"
   >;
   canManage: boolean;
 }) {
@@ -299,29 +308,29 @@ function WorkforceRoster({
       {canManage ? (
         <Surface testID="attendance-add-entry-form">
           <SectionHeading title={t("attendance.addEntry")} />
-          <TextField
-            label={t("attendance.membershipId")}
-            value={membershipId}
-            onChangeText={setMembershipId}
-            testID="attendance-entry-membership"
-            autoCapitalize="none"
+          <StaffMemberField
+            client={client}
+            selected={membershipId || null}
+            onSelect={setMembershipId}
+            testIDPrefix="attendance-entry-membership"
           />
-          <TextField
+          <DateTimeField
             label={t("attendance.clockInLabel")}
             value={clockIn}
-            onChangeText={setClockIn}
-            placeholder="2026-10-01T09:00:00Z"
+            onChange={setClockIn}
+            defaultTime={{ hour: 9, minute: 0 }}
+            maxDay={todayIsoDay()}
             testID="attendance-entry-clockin"
-            autoCapitalize="none"
-            hint={t("attendance.datetimeHint")}
           />
-          <TextField
+          <DateTimeField
             label={t("attendance.clockOutOptional")}
             value={clockOut}
-            onChangeText={setClockOut}
-            placeholder="2026-10-01T17:00:00Z"
+            onChange={setClockOut}
+            defaultTime={{ hour: 17, minute: 0 }}
+            minDay={parseDateTime(clockIn)?.day}
+            maxDay={todayIsoDay()}
+            clearable
             testID="attendance-entry-clockout"
-            autoCapitalize="none"
           />
           {formError ? <Body>{formError}</Body> : null}
           <PrimaryButton
@@ -345,11 +354,14 @@ function WorkforceRoster({
           <View style={{ gap: 8 }}>
             {state.data.items.map((entry) => (
               <SurfaceRow key={entry.id} testID={`attendance-entry-${entry.id}`}>
-                <Title>{entry.memberDisplayName ?? entry.memberEmail ?? entry.membershipId}</Title>
-                <InfoRow label={t("attendance.clockInLabel")} value={entry.clockIn} />
+                <Title>{entry.memberDisplayName ?? t("staffPicker.unnamed")}</Title>
+                <InfoRow
+                  label={t("attendance.clockInLabel")}
+                  value={formatDateTime(entry.clockIn)}
+                />
                 <InfoRow
                   label={t("attendance.clockOutLabel")}
-                  value={entry.clockOut ?? t("attendance.open")}
+                  value={formatDateTimeOr(entry.clockOut, t("attendance.open"))}
                 />
                 <InfoRow
                   label={t("attendance.worked")}
@@ -359,7 +371,7 @@ function WorkforceRoster({
                   <InfoRow label={t("attendance.branch")} value={entry.branchName} />
                 ) : null}
                 {canManage ? (
-                  <View style={{ flexDirection: "row", gap: 8 }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                     {!entry.clockOut ? (
                       <PrimaryButton
                         label={t("attendance.setClockOutNow")}

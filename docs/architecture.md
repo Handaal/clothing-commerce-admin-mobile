@@ -1,10 +1,10 @@
 # Admin Mobile Architecture
 
 ```text
-Clerk (auth, owned by Mobile)
-  │  getToken callback (token only — never a Clerk object)
+Own accounts (ADR-045): username + password → opaque app_… token in SecureStore
+  │  getToken callback (token only)
   ▼
-@shifted/clothing-commerce-sdk 0.13.1  (packed tarball under vendor/, relative file: path)
+@shifted/clothing-commerce-sdk 0.66.0  (packed tarball under vendor/, relative file: path)
   │  owns Authorization, X-Client-Type/Version, X-Tenant-Id
   ▼
 Commerce API  →  authoritative commerce core
@@ -141,7 +141,7 @@ no tokens, build no headers, and issue no direct `fetch`.
 | Routes: inventory                     | `app/inventory/index.tsx`                                                                                      |
 | Routes: orders                        | `app/orders/index.tsx`, `app/orders/[orderId].tsx`                                                             |
 | Public config                         | `src/config/env.ts`, `src/config/client-metadata.ts`                                                           |
-| Clerk provider + cache                | `app/_layout.tsx`, `src/auth/token-cache.ts`                                                                   |
+| Session token storage                 | `src/auth/session-store.ts`, `src/session/SessionProvider.tsx`                                                 |
 | Commerce SDK boundary                 | `src/commerce/client.ts` (getToken wiring)                                                                     |
 | Error classification                  | `src/commerce/errors.ts`                                                                                       |
 | Shared cursor pagination              | `src/commerce/pagination.ts`                                                                                   |
@@ -195,7 +195,7 @@ and any path param.
 
 ## Boundary invariants
 
-1. The Commerce SDK is Clerk-agnostic — it receives only a `getToken` callback.
+1. The Commerce SDK never stores a session — it receives only a `getToken` callback.
 2. The SDK owns all auth/tenant/client headers; the app never hand-writes them.
 3. Tenant-scoped calls (`/me/context`, products, inventory, orders) are reachable only via
    `client.withTenant(tenantId)`, so they cannot run before tenant resolution; `/me/tenants` is the

@@ -47,18 +47,12 @@ export interface StaffListScreenProps {
   roleOptions?: RoleOption[];
   onOpenStaff: (membershipId: string) => void;
   onAddStaff: () => void;
-  /** ADR-043: opens POS sign-in accounts (Clerk-free POS bootstrap). Omitted hides the entry. */
+  /** ADR-043: opens POS and app sign-in accounts. Omitted hides the entry. */
   onOpenPosAccounts?: () => void;
   onBack: () => void;
 }
 
-const STATUS_FILTERS: StaffStatusFilter[] = [
-  "all",
-  "invited",
-  "active",
-  "suspended",
-  "deactivated",
-];
+const STATUS_FILTERS: StaffStatusFilter[] = ["all", "active", "suspended", "deactivated"];
 
 /**
  * Staff list with server-side search. When no adapter is present (Staff SDK not integrated yet), it
@@ -260,9 +254,6 @@ function StaffRow({ member, onOpen }: { member: StaffSummary; onOpen: () => void
           testID={`staff-status-${member.membershipId}`}
         />
       </View>
-      {member.primaryEmail ? (
-        <InfoRow label={t("staff.email")} value={member.primaryEmail} />
-      ) : null}
       <InfoRow label={t("staff.roles")} value={roleSummary} />
       <InfoRow label={t("staff.scopes")} value={scopeSummary} />
       {/* Deactivated staff stay listed — they are retained history, never hidden as if deleted. */}

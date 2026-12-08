@@ -4,18 +4,18 @@ import { Image, StyleSheet, Text, View } from "react-native";
 
 import {
   catalogObservations,
-  describePublication,
   useProductObservation,
   type CatalogObservationStore,
 } from "../catalog/observations";
 import {
   prepareMediaUpload,
-  webImagePicker,
   MediaStorageUnavailableError,
   MediaUploadFailedError,
+  UnsupportedImageError,
   type ImagePicker,
   type PickedImage,
 } from "../catalog/media";
+import { deviceImagePicker } from "../catalog/device-image-picker";
 import {
   archiveProductMedia,
   cleanOptionEntries,
@@ -52,7 +52,6 @@ import {
   Eyebrow,
   InfoRow,
   LoadingBlock,
-  MetricCard,
   Notice,
   PageHeader,
   PrimaryButton,
@@ -69,6 +68,7 @@ import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
 import { useToast } from "../ui/Toast";
 import { useMutation } from "../ui/useMutation";
+import { StepProgress, type Step } from "../ui/StepProgress";
 import { CatalogWriteError, useOnSuccess } from "./catalog-write-ui";
 import {
   OptionRowsField,
@@ -89,6 +89,8 @@ export interface ProductManageScreenProps {
   observationStore?: CatalogObservationStore;
   imagePicker?: ImagePicker;
   uploadFetch?: typeof globalThis.fetch;
+  /** Open this section straight away (e.g. "variants" right after creating the product). */
+  initialSection?: string;
 }
 
 /**
@@ -150,7 +152,16 @@ export function ProductManageScreen(props: ProductManageScreenProps) {
   return <ProductManage {...props} client={client} data={state.data} reload={reload} />;
 }
 
-type Section = "details" | "variants" | "colours" | "categories" | "brand" | "media" | "lifecycle";
+const SECTIONS = [
+  "details",
+  "variants",
+  "colours",
+  "categories",
+  "brand",
+  "media",
+  "lifecycle",
+] as const;
+type Section = (typeof SECTIONS)[number];
 
 /** "M · Black" from the variant's selected option values, or null when it has none. */
 function variantOptionLabel(data: ProductDetailResponse, variantId: string): string | null {
@@ -172,8 +183,9 @@ function ProductManage({
   reload,
   generateIdempotencyKey,
   observationStore = catalogObservations,
-  imagePicker = webImagePicker,
+  imagePicker = deviceImagePicker,
   uploadFetch,
+  initialSection,
 }: ProductManageScreenProps & {
   client: TenantCommerceClient;
   data: ProductDetailResponse;
@@ -183,8 +195,62 @@ function ProductManage({
   const generateKey = generateIdempotencyKey ?? secureIdempotencyKey;
   const { t } = useI18n();
   const observation = useProductObservation(productId, observationStore);
-  const [section, setSection] = useState<Section | null>(null);
+  // SDK 0.68: the detail read reports publication, so the state is known on open (not only after a
+  // publish/unpublish this session). Every reload refreshes it from the server.
+  const serverStorefrontStatus = data.product.storefrontStatus;
+  useEffect(() => {
+    if (serverStorefrontStatus !== undefined) {
+      observationStore.record(productId, { storefrontStatus: serverStorefrontStatus });
+    }
+  }, [observationStore, productId, serverStorefrontStatus]);
+  const [section, setSection] = useState<Section | null>(
+    SECTIONS.includes(initialSection as Section) ? (initialSection as Section) : null,
+  );
   const { product } = data;
+  const loadMediaCount = useCallback(
+    async () =>
+      typeof client.listProductMedia === "function"
+        ? (await client.listProductMedia(productId)).media.length
+        : 0,
+    // Re-count after any reload of the product (a photo upload re-reads the product).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [client, productId, data],
+  );
+  const mediaCount = useAsync(loadMediaCount);
+  const open = (next: Section) => setSection(next);
+  const activeVariants = data.variants.filter((variant) => variant.status === "active").length;
+  const setupSteps: Step[] = [
+    { key: "details", label: t("pm.stepDetails"), done: true, onPress: () => open("details") },
+    {
+      key: "variants",
+      label: t("pm.stepSizesPrices"),
+      done: activeVariants > 0 && data.prices.length > 0,
+      onPress: () => open("variants"),
+    },
+    {
+      key: "media",
+      label: t("pm.stepPhotos"),
+      done: mediaCount.state.status === "success" && mediaCount.state.data > 0,
+      onPress: () => open("media"),
+    },
+    {
+      key: "categories",
+      label: t("pm.stepCategory"),
+      done: (data.categoryIds?.length ?? 0) > 0,
+      onPress: () => open("categories"),
+    },
+    {
+      key: "lifecycle",
+      label: t("pm.stepActive"),
+      done: product.status === "active",
+      onPress: () => open("lifecycle"),
+    },
+    {
+      key: "publish",
+      label: t("pm.stepOnline"),
+      done: observation?.storefrontStatus === "published",
+    },
+  ];
 
   return (
     <ScrollScreen>
@@ -200,44 +266,34 @@ function ProductManage({
             <AppIcon name="tshirt-crew-outline" size={30} color={colors.onBrand} />
           </View>
           <View style={productStyles.summaryCopy}>
-            <Text style={productStyles.summaryName}>{product.name}</Text>
+            {/* The name is already the page title; this card carries status at a glance. */}
+            <View style={productStyles.badges}>
+              <StatusBadge status={product.status} testID="detail-status" />
+              {observation?.storefrontStatus ? (
+                <Badge
+                  label={
+                    observation.storefrontStatus === "published"
+                      ? t("pm.onWebsite")
+                      : t("pm.notOnWebsite")
+                  }
+                  tone={observation.storefrontStatus === "published" ? "success" : "neutral"}
+                  testID="detail-storefront-status"
+                />
+              ) : null}
+            </View>
             <Text style={productStyles.summaryMeta}>
               {product.styleCode ? t("pm.style", { code: product.styleCode }) : t("pm.noStyleCode")}
             </Text>
           </View>
         </View>
-        <View style={productStyles.badges}>
-          <Badge
-            label={t("pm.internalStatus", { status: product.status })}
-            testID="detail-status"
-          />
-          <Badge
-            label={
-              observation?.storefrontStatus
-                ? t("pm.storefrontBadge", { status: observation.storefrontStatus })
-                : t("pm.storefrontUnknown")
-            }
-            testID="detail-storefront-status"
-          />
-        </View>
-        <Body testID="publication-summary">{describePublication(observation)}</Body>
       </Surface>
 
-      <View style={productStyles.metrics}>
-        <MetricCard
-          label={t("pm.variantsMetric")}
-          value={String(data.variants.length)}
-          icon="shape-outline"
-        />
-        <MetricCard
-          label={t("pm.pricesMetric")}
-          value={String(data.prices.length)}
-          icon="cash-multiple"
-          tone="accent"
-        />
-      </View>
-
-      <Notice message={t("pm.lifecycleSeparation")} />
+      <StepProgress
+        testID="product-setup"
+        title={t("pm.setupTitle")}
+        steps={setupSteps}
+        nextLabel={(step) => t("pm.stepNext", { step: step.label })}
+      />
 
       <PublicationSection
         client={client}
@@ -1045,8 +1101,12 @@ function MediaSection({
 
   async function onPick() {
     setPrepareError(null);
-    const image = await imagePicker();
-    if (image) setPicked(image);
+    try {
+      const image = await imagePicker();
+      if (image) setPicked(image);
+    } catch (error) {
+      if (error instanceof UnsupportedImageError) setPrepareError(t("pm.unsupportedImage"));
+    }
   }
 
   async function onUpload() {
@@ -1272,7 +1332,8 @@ function nextStatuses(status: ProductStatus): ProductStatus[] {
     case "active":
       return ["draft", "archived"];
     case "archived":
-      return ["draft"];
+      // Archive is reversible (API migration 20261202120000): reactivate straight to active, or to draft.
+      return ["active", "draft"];
   }
 }
 
@@ -1316,8 +1377,8 @@ function LifecycleSection({
       <Notice message={t("pm.currentStatusArchive", { status })} />
       {targets.includes("active") ? (
         <PrimaryButton
-          label={t("pm.activate")}
-          icon="check-circle-outline"
+          label={status === "archived" ? t("pm.reactivate") : t("pm.activate")}
+          icon={status === "archived" ? "restore" : "check-circle-outline"}
           testID="lifecycle-active"
           disabled={busy}
           onPress={() => mutation.submit({ productId, status: "active" })}
@@ -1388,10 +1449,8 @@ const useStyles = createThemedStyles((colors) => {
       backgroundColor: colors.brand,
     },
     summaryCopy: { flex: 1, gap: spacing.xs },
-    summaryName: { color: colors.ink, ...typography.title, fontWeight: "800" },
     summaryMeta: { color: colors.inkMuted, ...typography.caption },
     badges: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-    metrics: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
     publicationCard: { gap: spacing.lg },
     sectionIntro: { flexDirection: "row", alignItems: "center", gap: spacing.md },
     accentIcon: {
@@ -1423,7 +1482,7 @@ const useStyles = createThemedStyles((colors) => {
     mediaCard: { gap: spacing.md, shadowOpacity: 0, elevation: 0 },
     mediaThumbnail: { width: 112, height: 112, borderRadius: radius.md },
     mediaPreview: { width: 152, height: 152, borderRadius: radius.lg },
-    mediaMeta: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+    mediaMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
   });
   return { colors, productStyles };
 });

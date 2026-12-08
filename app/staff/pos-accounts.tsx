@@ -4,7 +4,7 @@ import { useSession } from "../../src/session/SessionProvider";
 import { staffCapabilities } from "../../src/staff/capabilities";
 import { PosAccountsScreen } from "../../src/staff/PosAccountsScreen";
 
-// ADR-043: the owner's Clerk-free bootstrap path for POS-native accounts (first POS admin). The API stays
+// ADR-045: till sign-ins, and who may also use this app with a password. The API stays
 // authoritative for every read and write; the screen only offers the affordance when the server says the caller
 // may manage staff.
 export default function PosAccountsRoute() {

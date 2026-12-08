@@ -242,6 +242,9 @@ function CheckoutConfig({
           >
             <View style={styles.brandHead}>
               <Text style={styles.brandName}>{storefront.brandName}</Text>
+              {storefront.isWebsiteBrand ? (
+                <Badge label={t("storefront.websiteBrand")} tone="online" />
+              ) : null}
               <Badge
                 label={storefront.codEnabled ? t("set.enabled") : t("set.disabled")}
                 tone={storefront.codEnabled ? "success" : "neutral"}
@@ -310,8 +313,14 @@ const useStyles = createThemedStyles((colors) => {
   const styles = StyleSheet.create({
     config: { gap: spacing.md },
     brandCard: { gap: 6 },
-    brandHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-    brandName: { color: colors.ink, ...typography.cardTitle },
+    brandHead: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: spacing.sm,
+    },
+    brandName: { flexShrink: 1, color: colors.ink, ...typography.cardTitle },
     cards: { gap: spacing.md },
     cardRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
     iconTile: {

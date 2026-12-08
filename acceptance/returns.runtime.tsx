@@ -11,15 +11,12 @@ import { createMemoryTenantStorage } from "../src/tenant/storage";
 // This suite is READ-ONLY. The POS sale and the return/refund it inspects are created by the
 // out-of-repo orchestration wrapper via the API SDK (fixture setup), never by this application. Only
 // the device auth/storage adapters are substituted; bootstrap, SDK, HTTP and API authorization are
-// real. The wrapper injects the loopback URL, a real Clerk-verifiable session and the fixture ids.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "runtime-user",
-    sessionId: "runtime-session",
-    getToken: async () => process.env.RETURNS_TEST_TOKEN,
-    signOut: async () => {},
+// real. The wrapper injects the loopback URL, a real session and the fixture ids.
+vi.mock("../src/auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => process.env.RETURNS_TEST_TOKEN ?? null,
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("../src/tenant/secure-storage", () => ({

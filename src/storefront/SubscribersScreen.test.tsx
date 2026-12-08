@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MEMBERSHIP_A, TENANT_A, meContext, tenant } from "../test-support/fixtures";
@@ -10,16 +10,14 @@ const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
   listSubscribers: vi.fn(),
+  removeSubscriber: vi.fn(),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: vi.fn(),
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("../commerce/client", () => ({
@@ -85,6 +83,31 @@ describe("SubscribersScreen", () => {
     mocks.listSubscribers.mockResolvedValue({ subscribers: [], total: 0 });
     renderScreen();
     expect(await screen.findByTestId("subs-empty")).toBeTruthy();
+  });
+
+  it("lets settings managers remove a sign-up after confirming (SDK 0.68)", async () => {
+    const base = meContext(TENANT_A);
+    mocks.getContext.mockResolvedValue({
+      ...base,
+      access: { ...base.access, settings: { canRead: true, canManage: true } },
+    });
+    mocks.listSubscribers.mockResolvedValue(LIST);
+    mocks.removeSubscriber.mockResolvedValue({ id: LIST.subscribers[0]!.id, removed: true });
+    renderScreen();
+    fireEvent.click(await screen.findByTestId("subs-remove-0"));
+    expect(mocks.removeSubscriber).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByTestId("subs-remove-confirm-confirm"));
+    await waitFor(() =>
+      expect(mocks.removeSubscriber).toHaveBeenCalledWith(LIST.subscribers[0]!.id),
+    );
+    await waitFor(() => expect(mocks.listSubscribers).toHaveBeenCalledTimes(2));
+  });
+
+  it("hides removal from staff without settings access", async () => {
+    mocks.listSubscribers.mockResolvedValue(LIST);
+    renderScreen();
+    await screen.findByText("fan@example.com");
+    expect(screen.queryByTestId("subs-remove-0")).toBeNull();
   });
 
   it("formats the list one email per line", () => {

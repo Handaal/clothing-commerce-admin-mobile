@@ -53,6 +53,14 @@ export class MediaStorageUnavailableError extends Error {
   }
 }
 
+/** Raised by a picker when the chosen file is not an image type the catalog accepts. */
+export class UnsupportedImageError extends Error {
+  constructor(readonly mimeType: string | null) {
+    super(`This file type (${mimeType ?? "unknown"}) is not a supported image.`);
+    this.name = "UnsupportedImageError";
+  }
+}
+
 export class MediaUploadFailedError extends Error {
   constructor(readonly status: number) {
     super(`Uploading the image to storage failed (HTTP ${status}). Please try again.`);
@@ -113,7 +121,7 @@ export function toImageContentType(mime: string | undefined | null): ImageConten
  * builds would wire an Expo image picker here); the screen accepts an injected picker for tests.
  */
 export const webImagePicker: ImagePicker = () =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     if (typeof document === "undefined") {
       resolve(null);
       return;
@@ -129,7 +137,7 @@ export const webImagePicker: ImagePicker = () =>
       }
       const contentType = toImageContentType(file.type);
       if (!contentType) {
-        resolve(null);
+        reject(new UnsupportedImageError(file.type || null));
         return;
       }
       resolve({

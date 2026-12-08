@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createObservationStore } from "../catalog/observations";
-import type { PickedImage } from "../catalog/media";
+import { UnsupportedImageError, type PickedImage } from "../catalog/media";
 import {
   BRAND_A,
   MEDIA_A,
@@ -47,14 +47,11 @@ const mocks = vi.hoisted(() => ({
   setProductCategories: vi.fn(),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: vi.fn(),
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -123,9 +120,9 @@ describe("ProductManageScreen", () => {
   it("loads the product and distinguishes internal status from Storefront publication", async () => {
     renderScreen();
     expect(await screen.findByTestId("detail-status")).toBeTruthy();
-    expect(screen.getByTestId("detail-status").textContent).toContain("active");
-    expect(screen.getByTestId("detail-storefront-status").textContent).toContain("unknown");
-    expect(screen.getByTestId("publication-summary").textContent).toMatch(/not observed/i);
+    expect(screen.getByTestId("detail-status").textContent).toMatch(/active/i);
+    // Unknown website state is simply not shown (no "unknown"/"not observed" jargon).
+    expect(screen.queryByTestId("detail-storefront-status")).toBeNull();
   });
 
   it("edits product details through updateProduct", async () => {
@@ -198,7 +195,7 @@ describe("ProductManageScreen", () => {
     await waitFor(() =>
       expect(store.get(PRODUCT_A)).toMatchObject({ storefrontStatus: "published" }),
     );
-    expect(screen.getByTestId("detail-storefront-status").textContent).toContain("published");
+    expect(screen.getByTestId("detail-storefront-status").textContent).toBe("On the website");
 
     fireEvent.click(screen.getByTestId("unpublish-submit"));
     expect(await screen.findByTestId("unpublish-success")).toBeTruthy();
@@ -214,7 +211,7 @@ describe("ProductManageScreen", () => {
     renderScreen();
     fireEvent.click(await screen.findByTestId("publish-submit"));
     expect(await screen.findByText("Not ready to publish")).toBeTruthy();
-    expect(screen.getByTestId("publish-error").textContent).toMatch(/active variant/i);
+    expect(screen.getByTestId("publish-error").textContent).toMatch(/active size/i);
   });
 
   it("proves an authorization-denied publish path (403 → not authorized, not applied)", async () => {
@@ -240,6 +237,26 @@ describe("ProductManageScreen", () => {
       expect.objectContaining({ productId: PRODUCT_A, status: "active" }),
     );
     await waitFor(() => expect(store.get(PRODUCT_A)).toMatchObject({ status: "active" }));
+  });
+
+  it("reactivates an archived product straight to active", async () => {
+    mocks.getProduct.mockResolvedValue(
+      productDetail({ product: { ...productDetail().product, status: "archived" } }),
+    );
+    mocks.setProductStatus.mockResolvedValue(
+      productWriteResponse({ status: "active", storefrontStatus: "unpublished" }),
+    );
+    renderScreen();
+    fireEvent.click(await screen.findByTestId("section-lifecycle"));
+    expect(screen.getByTestId("lifecycle-active").textContent).toContain("Reactivate");
+    expect(screen.getByTestId("lifecycle-draft")).toBeTruthy();
+    expect(screen.queryByTestId("lifecycle-archive")).toBeNull();
+    fireEvent.click(screen.getByTestId("lifecycle-active"));
+    await waitFor(() =>
+      expect(mocks.setProductStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ productId: PRODUCT_A, status: "active" }),
+      ),
+    );
   });
 
   it("requires a two-step confirm to archive (never a one-tap delete)", async () => {
@@ -381,6 +398,18 @@ describe("ProductManageScreen", () => {
     fireEvent.click(screen.getByTestId("media-upload"));
     expect(await screen.findByTestId("media-prepare-error")).toBeTruthy();
     expect(mocks.registerProductMedia).not.toHaveBeenCalled();
+  });
+
+  it("explains an unsupported file type when picking a photo", async () => {
+    picker.mockRejectedValue(new UnsupportedImageError("image/heic"));
+    renderScreen();
+    fireEvent.click(await screen.findByTestId("section-media"));
+    fireEvent.click(screen.getByTestId("media-pick"));
+    expect((await screen.findByTestId("media-prepare-error")).textContent).toMatch(
+      /isn't supported/i,
+    );
+    expect(screen.queryByTestId("media-picked")).toBeNull();
+    expect(mocks.createProductMediaUploadIntent).not.toHaveBeenCalled();
   });
 
   it("surfaces a load error with retry instead of a fake product", async () => {

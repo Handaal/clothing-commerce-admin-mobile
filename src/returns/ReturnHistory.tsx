@@ -19,6 +19,7 @@ import {
 import { useAsync } from "../ui/useAsync";
 import { loadAllReturns } from "./load";
 import { dispositionSummary, refundStatusLabel, returnChannelLabel } from "./refund";
+import { formatDateTime } from "../i18n/format-date";
 
 export interface ReturnHistoryProps {
   client: Pick<TenantCommerceClient, "listReturns">;
@@ -88,8 +89,7 @@ export function ReturnHistory({ client, orderId, onOpenReturn }: ReturnHistoryPr
                   testID={`return-refund-status-${index}`}
                 />
               </View>
-              <InfoRow label={t("returnHistory.return")} value={entry.id} />
-              <InfoRow label={t("returnHistory.date")} value={entry.createdAt} />
+              <InfoRow label={t("returnHistory.date")} value={formatDateTime(entry.createdAt)} />
               <InfoRow
                 label={t("returnHistory.disposition")}
                 value={dispositionSummary(entry.lines)}

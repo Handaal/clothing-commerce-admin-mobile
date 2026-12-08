@@ -256,7 +256,13 @@ function SiteTextEditor({
                 value={form.texts[textKey]}
                 onChangeText={(value) => setText(textKey, value)}
                 placeholder={siteTextPlaceholder(textKey, form) || undefined}
-                multiline={def.kind === "multiline"}
+                // A long built-in default would be cut off in a one-line box; let it wrap instead.
+                multiline={
+                  def.kind === "multiline" ||
+                  (def.kind === undefined || def.kind === "text"
+                    ? (siteTextPlaceholder(textKey, form)?.length ?? 0) > 32
+                    : false)
+                }
                 numeric={def.kind === "phone"}
                 autoCapitalize={def.kind === "email" || def.kind === "link" ? "none" : undefined}
                 hint={def.hint?.[lang]}

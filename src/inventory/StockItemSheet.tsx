@@ -39,14 +39,14 @@ import {
   type JournaledMutation,
   type JournaledMutationState,
 } from "./journal/useJournaledInventoryMutation";
-import type { InventoryItem } from "./load";
+import type { InventoryItem, ProductStatus } from "./load";
 import { validateCountedQuantity, validatePositiveQuantity } from "./operations";
 import { describeInventoryWriteError } from "./write-errors";
 
 /** A location the caller may act on, exactly as `/me/context` returns it. */
 export type InventoryLocationRef = MeContextResponse["access"]["inventory"]["locations"][number];
 export type InventoryWriteAccess = MeContextResponse["access"]["inventory"]["write"];
-export type StockSheetAction = "edit" | "restock" | "count" | "transfer";
+export type StockSheetAction = "edit" | "restock" | "count" | "transfer" | "status";
 
 export interface StockItemSheetProps {
   /** The stock row the sheet acts on; null hides the sheet. */
@@ -56,6 +56,11 @@ export interface StockItemSheetProps {
   write: InventoryWriteAccess;
   /** Business can edit catalog details (name / price / cost / category). */
   canEditDetails: boolean;
+  /**
+   * The item's product status when known. Archived products offer only Reactivate; live ones also
+   * offer Archive (whole product, every size/colour). Unknown → no archive action is shown.
+   */
+  productStatus?: ProductStatus;
   locationName: (id: string) => string;
   /** Active suppliers offered when restocking (optional link). */
   suppliers?: SelectOption[];
@@ -90,11 +95,17 @@ export function StockItemSheet(props: StockItemSheetProps) {
   const transferTargets = props.write.locations.filter(
     (l) => l.canTransferDestination && l.id !== item.inventoryLocationId,
   );
+  const archived = props.productStatus === "archived";
   const can = {
-    edit: props.canEditDetails,
-    restock: props.writesAvailable && props.write.canReceive && !!locationAccess?.canReceive,
-    count: props.writesAvailable && props.write.canAdjust && !!locationAccess?.canAdjust,
+    // An archived product only offers Reactivate (it is treated as deleted until then).
+    edit: props.canEditDetails && !archived,
+    status: props.canEditDetails && props.productStatus !== undefined,
+    restock:
+      !archived && props.writesAvailable && props.write.canReceive && !!locationAccess?.canReceive,
+    count:
+      !archived && props.writesAvailable && props.write.canAdjust && !!locationAccess?.canAdjust,
     transfer:
+      !archived &&
       props.writesAvailable &&
       props.write.canTransfer &&
       !!locationAccess?.canTransferOrigin &&
@@ -190,7 +201,19 @@ export function StockItemSheet(props: StockItemSheetProps) {
                     onPress={() => setAction("transfer")}
                   />
                 ) : null}
-                {!can.edit && !can.restock && !can.count && !can.transfer ? (
+                {can.status ? (
+                  <MenuItem
+                    icon={archived ? "restore" : "archive-outline"}
+                    label={archived ? t("stock.actionReactivate") : t("stock.actionArchive")}
+                    detail={
+                      archived ? t("stock.actionReactivateDetail") : t("stock.actionArchiveDetail")
+                    }
+                    testID={archived ? "stock-action-reactivate" : "stock-action-archive"}
+                    danger={!archived}
+                    onPress={() => setAction("status")}
+                  />
+                ) : null}
+                {!can.edit && !can.restock && !can.count && !can.transfer && !can.status ? (
                   <Notice message={t("stock.noActions")} />
                 ) : null}
               </View>
@@ -206,6 +229,9 @@ export function StockItemSheet(props: StockItemSheetProps) {
               />
             ) : null}
             {action === "edit" ? <EditDetailsForm {...props} item={item} onDone={close} /> : null}
+            {action === "status" ? (
+              <ProductStatusForm {...props} item={item} archived={archived} onDone={close} />
+            ) : null}
           </ScrollView>
         </Pressable>
       </Pressable>
@@ -218,12 +244,14 @@ function MenuItem({
   label,
   detail,
   testID,
+  danger = false,
   onPress,
 }: {
   icon: AppIconName;
   label: string;
   detail: string;
   testID: string;
+  danger?: boolean;
   onPress: () => void;
 }) {
   const { styles, colors } = useStyles();
@@ -236,10 +264,10 @@ function MenuItem({
       style={({ pressed }) => [styles.menuItem, pressed && styles.pressed]}
     >
       <View style={styles.menuIcon}>
-        <AppIcon name={icon} size={22} color={colors.brand} />
+        <AppIcon name={icon} size={22} color={danger ? colors.danger : colors.brand} />
       </View>
       <View style={styles.menuCopy}>
-        <Text style={styles.menuLabel}>{label}</Text>
+        <Text style={[styles.menuLabel, danger && { color: colors.danger }]}>{label}</Text>
         <Text numberOfLines={2} style={styles.menuDetail}>
           {detail}
         </Text>
@@ -742,6 +770,61 @@ function EditDetailsForm(props: FormProps) {
         label={saving ? t("receive.saving") : t("common.saveChanges")}
         disabled={saving}
         onPress={() => void save()}
+      />
+    </FormBody>
+  );
+}
+
+// Archive / reactivate the whole product this stock row belongs to (every size and colour).
+// Archiving force-unpublishes it on the server; reactivating brings it back as active but leaves it
+// off the website until someone publishes it again.
+function ProductStatusForm(props: FormProps & { archived: boolean }) {
+  const { t } = useI18n();
+  const { item, client, archived } = props;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<{ heading: string; message: string } | null>(null);
+
+  async function submit() {
+    setError(null);
+    setSaving(true);
+    try {
+      await client.setProductStatus({
+        idempotencyKey: secureIdempotencyKey(),
+        productId: item.productId,
+        status: archived ? "active" : "archived",
+      });
+      props.onChanged();
+      props.onDone();
+    } catch (err) {
+      const described = describeCatalogWriteError(classifyCommerceError(err));
+      setError({ heading: described.heading, message: described.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <FormBody hint={archived ? t("stock.reactivateHint") : t("stock.archiveHint")}>
+      {error ? (
+        <Notice
+          tone="danger"
+          title={error.heading}
+          message={error.message}
+          testID="stock-status-error"
+        />
+      ) : null}
+      <PrimaryButton
+        label={
+          saving
+            ? t("common.saving")
+            : archived
+              ? t("stock.actionReactivate")
+              : t("stock.actionArchive")
+        }
+        icon={archived ? "restore" : "archive-outline"}
+        disabled={saving}
+        testID="stock-status-submit"
+        onPress={() => void submit()}
       />
     </FormBody>
   );

@@ -41,7 +41,7 @@ describe("ReportExportAction", () => {
     fireEvent.click(button);
     expect(exportReport).toHaveBeenCalledTimes(1);
     expect(button.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByText("Exporting CSV…")).toBeTruthy();
+    expect(screen.getByText("Preparing the spreadsheet…")).toBeTruthy();
 
     await act(async () => resolveExport(document));
     await waitFor(() => expect(save).toHaveBeenCalledWith(document));
@@ -97,7 +97,7 @@ describe("export error UX", () => {
     [new ApiHttpError("raw", 400, "INVALID_REPORT_EXPORT", null), "couldn't be created"],
     [new ApiHttpError("raw", 401, "UNAUTHENTICATED", null), "session has expired"],
     [new ApiHttpError("raw", 500, "INTERNAL_ERROR", null), "couldn't create"],
-    [new ApiContractError("raw"), "could not be validated"],
+    [new ApiContractError("raw"), "didn't come through"],
   ])("maps canonical failures to compact guidance", (error, expected) => {
     const message = exportErrorMessage(error);
     expect(message).toContain(expected);

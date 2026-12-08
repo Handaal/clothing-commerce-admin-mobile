@@ -22,18 +22,14 @@ const mocks = vi.hoisted(() => ({
   listProducts: vi.fn(),
   getProduct: vi.fn(),
   withTenant: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-// Reproduce the real Clerk shape (new getToken identity per render); always signed in for these tests.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+// Always signed in for these tests.
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -114,7 +110,7 @@ describe("ProductsListScreen", () => {
     renderProducts();
 
     expect(await screen.findByText("Linen Shirt")).toBeTruthy();
-    expect(screen.getByTestId(`product-status-${PRODUCT_A}`).textContent).toBe("active");
+    expect(screen.getByTestId(`product-status-${PRODUCT_A}`).textContent).toBe("Active");
     expect(screen.getByText("LS-001")).toBeTruthy();
     expect(screen.getByText("Acme Brand")).toBeTruthy();
     expect(screen.queryByText("Back")).toBeNull();
@@ -244,8 +240,8 @@ describe("ProductsListScreen", () => {
     mocks.listProducts.mockResolvedValue(productList([productListItem(PRODUCT_A, "Linen Shirt")]));
     renderProducts();
     await screen.findByText("Linen Shirt");
-    // Nothing observed this session yet → an honest "not observed" note, never a guessed status.
-    expect(screen.getByText(/not observed this session/i)).toBeTruthy();
+    // Nothing observed yet → no website line at all (never a guessed status, never noise).
+    expect(screen.queryByText(/not observed this session/i)).toBeNull();
   });
 
   it("keeps management on the detail screen — rows carry no inline edit/delete controls", async () => {

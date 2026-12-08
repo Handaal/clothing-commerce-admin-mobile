@@ -19,6 +19,7 @@ const STATUS: Record<string, { key: MessageKey; tone: StatusTone }> = {
   cancelled: { key: "status.cancelled", tone: "danger" },
   fulfilled: { key: "status.fulfilled", tone: "success" },
   partially_fulfilled: { key: "status.partially_fulfilled", tone: "warning" },
+  to_confirm: { key: "status.to_confirm", tone: "warning" },
   unfulfilled: { key: "status.unfulfilled", tone: "warning" },
   completed: { key: "status.completed", tone: "success" },
   pending: { key: "status.pending", tone: "warning" },
@@ -40,6 +41,7 @@ const STATUS: Record<string, { key: MessageKey; tone: StatusTone }> = {
   succeeded: { key: "status.succeeded", tone: "success" },
   authorized: { key: "status.authorized", tone: "warning" },
   captured: { key: "status.captured", tone: "success" },
+  accepted: { key: "status.accepted", tone: "success" },
 };
 
 const CHANNEL: Record<string, MessageKey> = {

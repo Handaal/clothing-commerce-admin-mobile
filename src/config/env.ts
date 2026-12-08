@@ -1,7 +1,7 @@
 // Public runtime configuration embedded into the Admin Mobile bundle.
 //
 // Only EXPO_PUBLIC_* values are read here. These are compiled into the client and are NOT secrets.
-// Server secrets (service-role keys, Clerk secret keys, webhook signing secrets) must never be read
+// Server secrets (service-role keys, the setup code, signing secrets) must never be read
 // by the mobile app and must never use the EXPO_PUBLIC_ prefix.
 
 /**
@@ -19,14 +19,6 @@ export function getCommerceApiBaseUrl(): string {
     );
   }
   return value;
-}
-
-/**
- * Clerk's Expo publishable key. Public by design (safe to embed). Returns undefined when unset so the
- * UI can render an explicit configuration notice instead of crashing deep inside Clerk.
- */
-export function getClerkPublishableKey(): string | undefined {
-  return process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() || undefined;
 }
 
 /**

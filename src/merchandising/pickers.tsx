@@ -6,7 +6,7 @@ import type {
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-import { useI18n } from "../i18n";
+import { t as translate, useI18n } from "../i18n";
 import { errorHeading, isRetryable } from "../products/display";
 import { loadAllPromotionProducts } from "../promotions/load";
 import {
@@ -190,3 +190,16 @@ const useStyles = createThemedStyles((colors) => {
   });
   return { colors, styles };
 });
+
+/**
+ * Picker hint for a product: the website skips products that are not active or not published (SDK 0.68
+ * list `storefrontStatus`), so pickers for website content say so instead of letting a manager
+ * feature something customers never see.
+ */
+export function productWebsiteHint(
+  item: Pick<ProductItem, "status" | "styleCode" | "storefrontStatus">,
+): string | null {
+  if (item.status !== "active") return `${item.status} · ${translate("merch.hiddenOnSite")}`;
+  if (item.storefrontStatus === "unpublished") return translate("merch.hiddenOnSite");
+  return item.styleCode;
+}

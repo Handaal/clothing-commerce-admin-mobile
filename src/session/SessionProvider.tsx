@@ -1,8 +1,11 @@
-import { useAuth } from "@clerk/expo";
 import type {
   CommerceClient,
   TenantCommerceClient,
   TokenProvider,
+  AccountLoginRequest,
+  AccountRecoverRequest,
+  CreateBusinessInput,
+  InstallationSetup,
 } from "@shifted/clothing-commerce-sdk";
 import {
   createContext,
@@ -16,6 +19,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { createDeviceSessionStore, type SessionStore } from "../auth/session-store";
 import { createConfiguredCommerceClient } from "../commerce/client";
 import { classifyCommerceError } from "../commerce/errors";
 import { bootstrapTenants, loadTenantContext, persistTenantSelection } from "../tenant/bootstrap";
@@ -29,7 +33,7 @@ export interface SessionContextValue {
   selectTenant: (tenantId: string) => void;
   /** Re-run the authenticated bootstrap (e.g. after a transient error). */
   reload: () => void;
-  /** Sign out of Clerk and clear all local tenant/session state. */
+  /** Cancel this device's session and clear all local tenant/session state. */
   signOut: () => Promise<void>;
   /**
    * The single Commerce client, scoped to a resolved tenant. Screens pass the `tenantId` from the
@@ -38,6 +42,16 @@ export interface SessionContextValue {
    * to use directly in effect/callback dependencies.
    */
   getTenantClient: (tenantId: string) => TenantCommerceClient;
+  /** Rejects with the SDK error when the details are wrong; on success the app opens. */
+  signIn: (input: AccountLoginRequest) => Promise<void>;
+  recoverAccount: (input: AccountRecoverRequest) => Promise<void>;
+  /** Public: whether this installation still needs its one-time setup. */
+  getInstallationSetup: () => Promise<InstallationSetup>;
+  /**
+   * Creates the business and signs its owner in on this device. Safe to repeat with the same key and
+   * details. The app stays on the setup screen (so the recovery code can be read) until `reload`.
+   */
+  createBusiness: (input: CreateBusinessInput) => Promise<{ recoveryCode: string | null }>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -46,28 +60,46 @@ export interface SessionProviderProps {
   children: ReactNode;
   /** Test seam: inject an alternate tenant storage. Defaults to secure device storage. */
   storage?: TenantStorage;
+  /** Test seam: inject where the sign-in is kept. Defaults to the device keychain. */
+  sessionStore?: SessionStore;
 }
 
-export function SessionProvider({ children, storage: injectedStorage }: SessionProviderProps) {
-  const { isLoaded, isSignedIn, userId, sessionId, getToken, signOut: clerkSignOut } = useAuth();
+export function SessionProvider({
+  children,
+  storage: injectedStorage,
+  sessionStore: injectedSessionStore,
+}: SessionProviderProps) {
   const [state, dispatch] = useReducer(sessionReducer, initialSessionState);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const storage = useMemo(() => injectedStorage ?? createSecureTenantStorage(), [injectedStorage]);
 
-  // Clerk's `useAuth` (via @clerk/expo) returns a BRAND-NEW `getToken` function on every render — it
-  // is not memoized. Depending on its identity would rebuild the token adapter, hence the Commerce
-  // client, hence retrigger the bootstrap effect on every render (an infinite update loop). Instead
-  // we keep the latest `getToken` in a ref and expose one stable adapter for the client's lifetime.
-  const getTokenRef = useRef(getToken);
-  useEffect(() => {
-    getTokenRef.current = getToken;
-  });
+  const sessionStore = useMemo(
+    () => injectedSessionStore ?? createDeviceSessionStore(),
+    [injectedSessionStore],
+  );
 
-  // The Commerce SDK receives only this token callback — never a Clerk object. This adapter is
-  // referentially stable (empty deps) yet always calls the current Clerk `getToken` via the ref, so
-  // token refreshes are transparent and the client below never has to be rebuilt.
-  const tokenProvider = useCallback<TokenProvider>(() => getTokenRef.current(), []);
+  // undefined: the saved sign-in has not been read yet. Kept in a ref so the token provider, and therefore
+  // the Commerce client, stays the same object for the app's lifetime.
+  const tokenRef = useRef<string | null | undefined>(undefined);
+  const tokenProvider = useCallback<TokenProvider>(async () => tokenRef.current ?? null, []);
+
+  const tenantClientsRef = useRef(new Map<string, TenantCommerceClient>());
+  const forget = useCallback(async () => {
+    tokenRef.current = null;
+    // Reads are cached per tenant client; the next person on this phone must not see them.
+    tenantClientsRef.current.clear();
+    dispatch({ type: "signed-out" });
+    await Promise.all([sessionStore.clear(), storage.clearSelectedTenantId()]);
+  }, [sessionStore, storage]);
+
+  // An expired or cancelled session returns to sign-in. A late answer to an older token is ignored.
+  const onUnauthorized = useCallback(
+    (authorization: string) => {
+      if (tokenRef.current && authorization === `Bearer ${tokenRef.current}`) void forget();
+    },
+    [forget],
+  );
 
   // Single, stable Commerce client, built lazily on first use and cached for the app lifetime.
   // Construction happens inside effects (never during render) because it reads the token ref;
@@ -76,15 +108,17 @@ export function SessionProvider({ children, storage: injectedStorage }: SessionP
   const clientRef = useRef<CommerceClient | null>(null);
   const ensureClient = useCallback((): CommerceClient => {
     if (clientRef.current === null) {
-      clientRef.current = createConfiguredCommerceClient({ getToken: tokenProvider });
+      clientRef.current = createConfiguredCommerceClient({
+        getToken: tokenProvider,
+        onUnauthorized,
+      });
     }
     return clientRef.current;
-  }, [tokenProvider]);
+  }, [tokenProvider, onUnauthorized]);
 
   // `withTenant` returns a fresh immutable client on every call, so we memoise one tenant-scoped
   // client per tenantId. This gives screens a referentially stable client they can pass straight
   // into hook dependencies without retriggering fetches on every render.
-  const tenantClientsRef = useRef(new Map<string, TenantCommerceClient>());
   const getTenantClient = useCallback(
     (tenantId: string): TenantCommerceClient => {
       const cache = tenantClientsRef.current;
@@ -97,17 +131,9 @@ export function SessionProvider({ children, storage: injectedStorage }: SessionP
     [ensureClient],
   );
 
-  // Bootstrap: react to Clerk auth state.
+  // Bootstrap: read the saved sign-in once, then open its business.
   useEffect(() => {
-    if (!isLoaded) {
-      dispatch({ type: "clerk-loading" });
-      return;
-    }
-    if (!isSignedIn) {
-      dispatch({ type: "signed-out" });
-      return;
-    }
-
+    let active = true;
     let client: CommerceClient;
     try {
       client = ensureClient();
@@ -116,24 +142,32 @@ export function SessionProvider({ children, storage: injectedStorage }: SessionP
       return;
     }
 
-    let active = true;
-    dispatch({ type: "bootstrap-start" });
     void (async () => {
       try {
+        if (tokenRef.current === undefined) {
+          const saved = await sessionStore.read();
+          // Signing in while the read was still running wins.
+          if (tokenRef.current === undefined) tokenRef.current = saved;
+        }
+        if (!active) return;
+        if (!tokenRef.current) {
+          dispatch({ type: "signed-out" });
+          return;
+        }
+        dispatch({ type: "bootstrap-start" });
         const resolution = await bootstrapTenants({ client, storage });
         if (active) dispatch({ type: "resolved", resolution });
       } catch (error) {
-        if (active) dispatch({ type: "failed", error: classifyCommerceError(error) });
+        if (active && tokenRef.current)
+          dispatch({ type: "failed", error: classifyCommerceError(error) });
       }
     })();
     return () => {
       active = false;
     };
-    // Bootstrap is keyed on stable session identity (userId/sessionId) plus the explicit reload
-    // nonce — NOT on `state`, so our own bootstrap-start/failed dispatches never retrigger this
-    // effect (that was the update loop). `ensureClient` and `storage` are referentially stable, so
-    // they are safe, correct dependencies that do not cause reruns.
-  }, [isLoaded, isSignedIn, userId, sessionId, ensureClient, storage, reloadNonce]);
+    // Keyed on the explicit reload nonce, NOT on `state`, so our own dispatches never retrigger this effect.
+    // Everything else here is referentially stable.
+  }, [ensureClient, storage, sessionStore, reloadNonce]);
 
   // Load /me/context once a tenant is resolved.
   useEffect(() => {
@@ -145,7 +179,8 @@ export function SessionProvider({ children, storage: injectedStorage }: SessionP
         const context = await loadTenantContext(ensureClient(), tenantId);
         if (active) dispatch({ type: "context-loaded", tenantId, tenants, context });
       } catch (error) {
-        if (active) dispatch({ type: "failed", error: classifyCommerceError(error) });
+        if (active && tokenRef.current)
+          dispatch({ type: "failed", error: classifyCommerceError(error) });
       }
     })();
     return () => {
@@ -164,16 +199,81 @@ export function SessionProvider({ children, storage: injectedStorage }: SessionP
   );
 
   const reload = useCallback(() => setReloadNonce((n) => n + 1), []);
+  const getInstallationSetup = useCallback(
+    async () => ensureClient().getInstallationSetup(),
+    [ensureClient],
+  );
+  const openSession = useCallback(
+    async (input: AccountLoginRequest) => {
+      const session = await ensureClient().login(input);
+      tokenRef.current = session.accessToken;
+      await sessionStore.write(session.accessToken);
+      return session;
+    },
+    [ensureClient, sessionStore],
+  );
+  const signIn = useCallback(
+    async (input: AccountLoginRequest) => {
+      await openSession(input);
+      reload();
+    },
+    [openSession, reload],
+  );
+  const recoverAccount = useCallback(
+    async (input: AccountRecoverRequest) => {
+      await ensureClient().recoverAccount(input);
+    },
+    [ensureClient],
+  );
+  const createBusiness = useCallback(
+    async (input: CreateBusinessInput) => {
+      await ensureClient().createBusiness(input);
+      const session = await openSession({ username: input.username, password: input.password });
+      try {
+        const { recoveryCode } = await ensureClient()
+          .withTenant(session.account.tenantId)
+          .createRecoveryCode({ password: input.password });
+        return { recoveryCode };
+      } catch {
+        // The business exists and the owner is signed in; they can make a code later under My sign-in.
+        return { recoveryCode: null };
+      }
+    },
+    [ensureClient, openSession],
+  );
 
   const signOut = useCallback(async () => {
-    await storage.clearSelectedTenantId();
-    await clerkSignOut();
-    dispatch({ type: "signed-out" });
-  }, [storage, clerkSignOut]);
+    try {
+      await ensureClient().logout();
+    } catch {
+      // Offline: this device still forgets the session, and the server ends it when it expires.
+    }
+    await forget();
+  }, [ensureClient, forget]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ state, selectTenant, reload, signOut, getTenantClient }),
-    [state, selectTenant, reload, signOut, getTenantClient],
+    () => ({
+      state,
+      selectTenant,
+      reload,
+      signOut,
+      getTenantClient,
+      signIn,
+      recoverAccount,
+      getInstallationSetup,
+      createBusiness,
+    }),
+    [
+      state,
+      selectTenant,
+      reload,
+      signOut,
+      getTenantClient,
+      signIn,
+      recoverAccount,
+      getInstallationSetup,
+      createBusiness,
+    ],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

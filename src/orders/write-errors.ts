@@ -65,6 +65,12 @@ export function describeOrderWriteError(error: ClassifiedCommerceError): Describ
         message: t("orderWriteErr.location"),
         recovery: "none",
       };
+    case "ORDER_NOT_CONFIRMED":
+      return {
+        heading: t("orderWriteErr.changed"),
+        message: t("orderWriteErr.notConfirmed"),
+        recovery: "reload",
+      };
     case "ORDER_NOT_FULLY_SHIPPED":
       return {
         heading: t("orderWriteErr.changed"),

@@ -27,6 +27,20 @@ describe("categorizeStaffWriteError", () => {
     expect(categorizeStaffWriteError(httpError(403, "FORBIDDEN"))).toBe("denied");
   });
 
+  it("tells the operator when the change would leave the POS without a manager", () => {
+    const described = describeStaffWriteError(httpError(409, STAFF_ERROR_CODES.lastPosAdmin));
+    expect(described.category).toBe("last-pos-admin");
+    expect(described.recovery).toBe("none");
+    expect(described.message).toContain("only manager on the POS");
+  });
+
+  it("explains owner-only refusals instead of a generic permission message", () => {
+    const refused = describeStaffWriteError(httpError(403, STAFF_ERROR_CODES.ownerOnly));
+    expect(refused).toMatchObject({ category: "owner-only", recovery: "none" });
+    const last = describeStaffWriteError(httpError(409, STAFF_ERROR_CODES.lastOwner));
+    expect(last).toMatchObject({ category: "last-owner", recovery: "none" });
+  });
+
   it("maps a staff conflict (already a member / revoked / refused transition) distinctly", () => {
     const error = httpError(409, STAFF_ERROR_CODES.staffConflict);
     expect(categorizeStaffWriteError(error)).toBe("staff-conflict");

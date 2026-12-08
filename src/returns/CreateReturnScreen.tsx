@@ -231,6 +231,7 @@ function CreateReturnForm({
           eyebrow={t("createReturn.eyebrow")}
           title={t("createReturn.acceptedTitle")}
           icon="check-circle-outline"
+          onBack={onBack}
         />
         <Surface tone="brand" testID="create-return-success">
           <Title>{t("createReturn.acceptedFor", { number: order.header.orderNumber })}</Title>
@@ -254,7 +255,6 @@ function CreateReturnForm({
             icon="arrow-right"
             onPress={() => onCreated(created.id)}
           />
-          <TextButton label={t("createReturn.backToOrder")} icon="arrow-left" onPress={onBack} />
         </Surface>
       </ScrollScreen>
     );

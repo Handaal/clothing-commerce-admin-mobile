@@ -4,7 +4,7 @@ import { Linking, StyleSheet, Text, View } from "react-native";
 
 import { getStorefrontPublicUrl } from "../config/env";
 import { useI18n } from "../i18n";
-import { Notice, PrimaryButton, SectionHeading, Surface } from "../ui/components";
+import { Notice, PrimaryButton, SectionHeading, Surface, TextButton } from "../ui/components";
 import { spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { confirmationLinks } from "./customer-message";
@@ -26,6 +26,7 @@ export function CustomerMessage({
   const { t, locale } = useI18n();
   const { styles } = useStyles();
   const [failed, setFailed] = useState(false);
+  const [fullText, setFullText] = useState(false);
   const links = confirmationLinks(detail, {
     storeName,
     language: locale === "ar" ? "ar" : "en",
@@ -45,9 +46,21 @@ export function CustomerMessage({
   return (
     <Surface testID="order-customer-message">
       <SectionHeading title={t("orderMessage.title")} />
-      <Text style={styles.preview} selectable testID="order-message-preview">
+      {/* Three lines are enough to recognise the message; the rest is one tap away. */}
+      <Text
+        style={styles.preview}
+        selectable
+        numberOfLines={fullText ? undefined : 3}
+        testID="order-message-preview"
+      >
         {links.text}
       </Text>
+      <TextButton
+        testID="order-message-toggle"
+        label={fullText ? t("orderMessage.showLess") : t("orderMessage.showAll")}
+        icon={fullText ? "chevron-up" : "chevron-down"}
+        onPress={() => setFullText((value) => !value)}
+      />
       <View style={styles.actions}>
         {links.whatsApp ? (
           <PrimaryButton

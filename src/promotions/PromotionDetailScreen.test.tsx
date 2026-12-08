@@ -180,7 +180,7 @@ describe("PromotionDetailScreen", () => {
     });
     renderDetail(fakeClient({ getPromotion: async () => detail }));
     expect(await screen.findByText("Selected Product: Linen Shirt")).toBeTruthy();
-    expect(screen.getByText("Selected Variant: Linen Shirt · Medium")).toBeTruthy();
+    expect(screen.getByText("Selected size / colour: Linen Shirt · Medium")).toBeTruthy();
   });
 
   it("deletes (or archives) a Promotion only after confirmation, then leaves the screen", async () => {

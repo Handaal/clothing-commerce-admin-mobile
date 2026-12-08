@@ -1,6 +1,6 @@
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useI18n } from "../src/i18n";
 import { groupedManagementSections, SECTION_GROUP_LABEL_KEYS } from "../src/navigation/sections";
@@ -9,8 +9,9 @@ import { tenantDisplayName } from "../src/tenant/presentation";
 import {
   ConfirmDialog,
   Divider,
+  HeaderIconButton,
+  webLift,
   PageHeader,
-  PressableRow,
   ScrollScreen,
   Surface,
   TextButton,
@@ -35,7 +36,19 @@ export default function MoreRoute() {
 
   return (
     <ScrollScreen>
-      <PageHeader eyebrow={t("more.eyebrow")} title={t("more.title")} />
+      <PageHeader
+        eyebrow={t("more.eyebrow")}
+        title={t("more.title")}
+        action={
+          <HeaderIconButton
+            testID="more-search"
+            label={t("search.open")}
+            icon="magnify"
+            variant="secondary"
+            onPress={() => router.push("/search")}
+          />
+        }
+      />
 
       {/* Tools grouped by the task the owner is doing, most frequent first. */}
       {groups.map((bucket) => (
@@ -50,27 +63,25 @@ export default function MoreRoute() {
               {t(SECTION_GROUP_LABEL_KEYS[bucket.group].labelKey)}
             </Text>
           </View>
-          <View style={styles.list}>
+          {/* A grid of icon tiles: names only, like a phone's app grid — nothing to read. */}
+          <View style={styles.grid}>
             {bucket.sections.map((section) => (
-              <PressableRow
+              <Pressable
                 key={section.id}
                 testID={`section-${section.id}`}
+                accessibilityRole="button"
+                accessibilityHint={t(section.descriptionKey)}
                 onPress={() => router.push(section.route!)}
+                {...webLift}
+                style={({ pressed }) => [styles.tile, pressed && styles.tilePressed]}
               >
-                <View style={styles.sectionRow}>
-                  <View style={styles.iconTile}>
-                    <AppIcon name={section.icon} size={22} color={colors.brand} />
-                  </View>
-                  <View style={styles.copy}>
-                    <Text numberOfLines={1} style={styles.title}>
-                      {t(section.labelKey)}
-                    </Text>
-                    <Text numberOfLines={2} style={styles.description}>
-                      {t(section.descriptionKey)}
-                    </Text>
-                  </View>
+                <View style={styles.iconTile}>
+                  <AppIcon name={section.icon} size={22} color={colors.brand} />
                 </View>
-              </PressableRow>
+                <Text numberOfLines={2} style={styles.title}>
+                  {t(section.labelKey)}
+                </Text>
+              </Pressable>
             ))}
           </View>
         </View>
@@ -101,6 +112,12 @@ export default function MoreRoute() {
           <Divider />
           <LanguageToggle />
           <Divider />
+          <TextButton
+            testID="more-sign-in-settings"
+            label={t("account.title")}
+            icon="account-key-outline"
+            onPress={() => router.push("/account")}
+          />
           <TextButton
             testID="more-sign-out"
             label={t("more.signOut")}
@@ -169,20 +186,32 @@ const useStyles = createThemedStyles((colors) => {
       letterSpacing: 0.8,
       textTransform: "uppercase",
     },
-    list: { gap: spacing.md },
-    sectionRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.md },
+    grid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+    tile: {
+      flexGrow: 1,
+      flexBasis: "46%",
+      // Half width at most, so a group's odd tile doesn't stretch across the row.
+      maxWidth: "48.5%",
+      minWidth: 136,
+      minHeight: 96,
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surfaceRaised,
+    },
+    tilePressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
     iconTile: {
-      width: 48,
-      height: 48,
+      width: 40,
+      height: 40,
       alignItems: "center",
       justifyContent: "center",
       borderRadius: radius.md,
       backgroundColor: colors.brandSoft,
     },
     iconTileMuted: { backgroundColor: colors.surfaceMuted },
-    copy: { flex: 1, gap: 4 },
-    title: { color: colors.ink, ...typography.cardTitle, fontWeight: "800" },
-    description: { color: colors.inkMuted, ...typography.caption, fontWeight: "500" },
+    title: { color: colors.ink, ...typography.bodySmall, fontWeight: "800" },
   });
   return { colors, styles };
 });

@@ -6,13 +6,15 @@ import {
 
 import { ADMIN_MOBILE_CLIENT } from "../config/client-metadata";
 import { getCommerceApiBaseUrl } from "../config/env";
+import { observeTenantClient } from "./observe-client";
 
 export interface ConfiguredCommerceClientParams {
   /**
-   * Token callback supplied by the Mobile auth layer (Clerk). The Commerce SDK stays Clerk-agnostic:
-   * it only ever receives this function and never a Clerk object or session.
+   * Returns the current sign-in token, or null when signed out. The SDK never sees where it is kept.
    */
   getToken: TokenProvider;
+  /** Called when the service no longer accepts the token a request was sent with. */
+  onUnauthorized?: (authorization: string) => void;
   /** Override for tests only. Production resolves the URL from EXPO_PUBLIC_COMMERCE_API_URL. */
   baseUrl?: string;
   /** Override for tests only. */
@@ -26,13 +28,26 @@ export interface ConfiguredCommerceClientParams {
  */
 export function createConfiguredCommerceClient({
   getToken,
+  onUnauthorized,
   baseUrl,
   fetch,
 }: ConfiguredCommerceClientParams): CommerceClient {
-  return createCommerceClient({
+  const client = createCommerceClient({
     baseUrl: baseUrl ?? getCommerceApiBaseUrl(),
     client: ADMIN_MOBILE_CLIENT,
     getToken,
-    fetch,
+    fetch: onUnauthorized
+      ? async (input, init) => {
+          const response = await (fetch ?? globalThis.fetch)(input, init);
+          const authorization =
+            response.status === 401 ? new Headers(init?.headers).get("Authorization") : null;
+          if (authorization) onUnauthorized(authorization);
+          return response;
+        }
+      : fetch,
   });
+  return {
+    ...client,
+    withTenant: (tenantId) => observeTenantClient(client.withTenant(tenantId)),
+  };
 }

@@ -53,8 +53,8 @@ export interface CategoriesScreenProps {
 }
 
 /**
- * The website's category tree (SDK 0.44): top-level categories are the audience (e.g. Men),
- * children are product types. Admins create, rename, re-parent and archive categories here; products
+ * The website's category tree (SDK 0.44): top-level categories are product types (e.g. Jeans),
+ * children are their subcategories (e.g. Slim fit). Admins create, rename, re-parent and archive categories here; products
  * join categories from their own product page. The server rejects cycles and duplicate slugs and
  * authorizes every write (catalog.author).
  */
