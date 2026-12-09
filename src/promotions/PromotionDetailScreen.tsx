@@ -3,7 +3,7 @@ import {
   type MeContextResponse,
   type PromotionDetail,
 } from "@shifted/clothing-commerce-sdk";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { t as translate, useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
@@ -27,6 +27,12 @@ import type { AppIconName } from "../ui/Icon";
 import { useAsync } from "../ui/useAsync";
 import { useToast } from "../ui/Toast";
 import { useMutation } from "../ui/useMutation";
+import { ConflictNotice, conflictToast } from "../merchandising/ConflictNotice";
+import {
+  findOfferConflicts,
+  offerScopeFromDetail,
+  type Conflict,
+} from "../merchandising/conflicts";
 import type { PromotionClient } from "./client";
 import {
   activationLabel,
@@ -108,6 +114,8 @@ function PromotionDetailContent({
   const { t } = useI18n();
   const load = useCallback(() => client.getPromotion(promotionId), [client, promotionId]);
   const { state, reload } = useAsync<PromotionDetail>(load);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [checking, setChecking] = useState(false);
   const statusProducer = useCallback(
     (status: PromotionDetail["status"], idempotencyKey: string) =>
       client.setPromotionStatus({ promotionId, status, idempotencyKey }),
@@ -202,6 +210,27 @@ function PromotionDetailContent({
   }
 
   const promotion = state.data;
+
+  async function activate(overlapAccepted = false) {
+    if (!overlapAccepted) {
+      setChecking(true);
+      try {
+        const found = await findOfferConflicts(client, offerScopeFromDetail(promotion));
+        if (found.length > 0) {
+          setConflicts(found);
+          toast.warning(conflictToast("offer", t), { title: t("conflict.offerTitle") });
+          return;
+        }
+      } catch {
+        // Advisory only: activate as before when the check can't run.
+      } finally {
+        setChecking(false);
+      }
+    }
+    setConflicts([]);
+    statusMutation.submit("active");
+  }
+
   const statusError =
     statusMutation.state.status === "error"
       ? describePromotionWriteError(statusMutation.state.error)
@@ -246,10 +275,20 @@ function PromotionDetailContent({
               label={t("promoDetail.activate")}
               icon="play-circle-outline"
               testID="promotion-status-toggle"
-              disabled={statusMutation.state.status === "submitting"}
-              onPress={() => statusMutation.submit("active")}
+              disabled={statusMutation.state.status === "submitting" || checking}
+              onPress={() => void activate()}
             />
           )}
+          {promotion.status !== "active" ? (
+            <ConflictNotice
+              kind="offer"
+              conflicts={conflicts}
+              proceedLabel={t("conflict.activateAnyway")}
+              disabled={statusMutation.state.status === "submitting"}
+              onProceed={() => void activate(true)}
+              testID="promotion-activate-conflict"
+            />
+          ) : null}
           <Body>{t("promoDetail.deleteHint")}</Body>
           <ConfirmButton
             label={t("promoDetail.delete")}

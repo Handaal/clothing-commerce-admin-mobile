@@ -5,16 +5,18 @@ import { Image, StyleSheet, Text, View } from "react-native";
 import {
   MediaStorageUnavailableError,
   MediaUploadFailedError,
-  webImagePicker,
+  UnsupportedImageError,
   type ImagePicker,
   type PickedImage,
 } from "../catalog/media";
+import { deviceImagePicker } from "../catalog/device-image-picker";
 import { getPublicMediaBaseUrl } from "../config/env";
 import { useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import {
   AsyncBlock,
   MultiPicker,
+  productWebsiteHint,
   useCatalogCollections,
   useCatalogProducts,
 } from "../merchandising/pickers";
@@ -29,6 +31,7 @@ import {
   PageHeader,
   PrimaryButton,
   ScrollScreen,
+  SelectField,
   TextButton,
   TextField,
 } from "../ui/components";
@@ -46,6 +49,7 @@ import {
   type StorefrontContentErrors,
   type StorefrontContentForm,
 } from "./content-form";
+import { HeroProductEditor } from "./HeroProductEditor";
 
 export type StorefrontContentClient = Pick<
   TenantCommerceClient,
@@ -54,6 +58,7 @@ export type StorefrontContentClient = Pick<
   | "createStorefrontHeroImageIntent"
   | "listProducts"
   | "listCollections"
+  | "listProductMedia"
 >;
 
 /**
@@ -65,7 +70,7 @@ export function StorefrontContentScreen({
   client,
   canManage,
   onBack,
-  imagePicker = webImagePicker,
+  imagePicker = deviceImagePicker,
   generateIdempotencyKey = secureIdempotencyKey,
   fetchImpl = globalThis.fetch,
 }: {
@@ -127,7 +132,9 @@ export function StorefrontContentScreen({
   }
   return (
     <ContentEditor
+      key={state.data.updatedAt ?? "new"}
       header={header}
+      onReload={reload}
       initial={state.data}
       client={client}
       imagePicker={imagePicker}
@@ -139,6 +146,7 @@ export function StorefrontContentScreen({
 
 function ContentEditor({
   header,
+  onReload,
   initial,
   client,
   imagePicker,
@@ -146,6 +154,8 @@ function ContentEditor({
   fetchImpl,
 }: {
   header: React.ReactNode;
+  /** Re-read the live home page (after someone else saved it). */
+  onReload: () => void;
   initial: StorefrontContent;
   client: StorefrontContentClient;
   imagePicker: ImagePicker;
@@ -156,9 +166,14 @@ function ContentEditor({
   const { t } = useI18n();
   const toast = useToast();
   const [form, setForm] = useState<StorefrontContentForm>(() => contentToForm(initial));
+  // The version this editor started from: a save from an older copy is refused (409) instead of
+  // silently replacing a change made meanwhile on the POS or another phone.
+  const [version, setVersion] = useState<string | null>(initial.updatedAt);
+  const [stale, setStale] = useState(false);
   const [errors, setErrors] = useState<StorefrontContentErrors>({});
   const [preview, setPreview] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [mobilePreview, setMobilePreview] = useState<string | null>(null);
+  const [uploading, setUploading] = useState<"image" | "mobileImage" | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const products = useCatalogProducts(client);
   const collections = useCatalogCollections(client);
@@ -171,11 +186,13 @@ function ContentEditor({
   );
   const mutation = useMutation(producer, generateIdempotencyKey, {
     onSuccess: (saved) => {
+      setVersion(saved.updatedAt);
       setForm(contentToForm(saved));
       toast.success(t("sfContent.savedToast"), { title: t("sfContent.savedTitle") });
       mutation.reset();
     },
     onError: (error) => {
+      if (error.code === "STOREFRONT_CONTENT_CHANGED") setStale(true);
       const described = describePromotionWriteError(error);
       toast.error(described.message, { title: described.heading });
     },
@@ -186,16 +203,17 @@ function ContentEditor({
     setErrors((current) => ({ ...current, [key]: undefined }));
   }
 
-  async function pickImage() {
+  async function pickImage(target: "image" | "mobileImage" = "image") {
     setUploadError(null);
     let image: PickedImage | null;
     try {
       image = await imagePicker();
-    } catch {
+    } catch (error) {
+      if (error instanceof UnsupportedImageError) setUploadError(t("pm.unsupportedImage"));
       image = null;
     }
     if (!image) return;
-    setUploading(true);
+    setUploading(target);
     try {
       const intent = await client.createStorefrontHeroImageIntent({
         contentType: image.contentType,
@@ -208,13 +226,14 @@ function ContentEditor({
         body: image.body,
       });
       if (!response.ok) throw new MediaUploadFailedError(response.status);
-      update("image", { bucket: intent.bucket, path: intent.path });
-      setPreview(image.previewUri ?? null);
+      update(target, { bucket: intent.bucket, path: intent.path });
+      if (target === "image") setPreview(image.previewUri ?? null);
+      else setMobilePreview(image.previewUri ?? null);
       toast.success(t("sfContent.imageUploaded"));
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : t("sfContent.imageFailed"));
     } finally {
-      setUploading(false);
+      setUploading(null);
     }
   }
 
@@ -225,12 +244,17 @@ function ContentEditor({
       toast.error(t("common.fixHighlightedSave"));
       return;
     }
-    mutation.submit(buildContentRequest(form));
+    mutation.submit(buildContentRequest(form, version));
   }
 
   const imageUri =
     preview ??
     (form.image && mediaBase ? `${mediaBase}/${form.image.bucket}/${form.image.path}` : null);
+  const mobileImageUri =
+    mobilePreview ??
+    (form.mobileImage && mediaBase
+      ? `${mediaBase}/${form.mobileImage.bucket}/${form.mobileImage.path}`
+      : null);
   const saving = mutation.state.status === "submitting";
 
   return (
@@ -239,7 +263,25 @@ function ContentEditor({
       <Notice message={t("sfContent.intro")} />
 
       <FormSection title={t("sfContent.heroSection")} icon="image-area">
-        <View style={styles.heroImage} testID="hero-image-preview">
+        <SelectField
+          label={t("sfContent.layout")}
+          selected={form.layout}
+          onSelect={(value) => update("layout", value as typeof form.layout)}
+          testIDPrefix="hero-layout"
+          options={[
+            { value: "split", label: t("sfContent.layoutSplit") },
+            { value: "full_image", label: t("sfContent.layoutFull") },
+          ]}
+        />
+        <Body>
+          {form.layout === "full_image"
+            ? t("sfContent.layoutFullHint")
+            : t("sfContent.layoutSplitHint")}
+        </Body>
+        <View
+          style={[styles.heroImage, form.layout === "full_image" ? styles.heroImageWide : null]}
+          testID="hero-image-preview"
+        >
           {imageUri ? (
             <Image
               source={{ uri: imageUri }}
@@ -258,7 +300,7 @@ function ContentEditor({
         <View style={styles.imageActions}>
           <PrimaryButton
             label={
-              uploading
+              uploading === "image"
                 ? t("sfContent.uploading")
                 : form.image
                   ? t("sfContent.replaceImage")
@@ -266,9 +308,9 @@ function ContentEditor({
             }
             icon="image-plus"
             variant="secondary"
-            disabled={uploading || saving}
+            disabled={uploading !== null || saving}
             testID="hero-image-pick"
-            onPress={() => void pickImage()}
+            onPress={() => void pickImage("image")}
           />
           {form.image ? (
             <TextButton
@@ -281,7 +323,48 @@ function ContentEditor({
             />
           ) : null}
         </View>
-        <FieldError message={uploadError} testID="hero-image-error" />
+        <FieldError message={uploadError ?? errors.image} testID="hero-image-error" />
+        {form.layout === "full_image" ? (
+          <View style={{ gap: spacing.sm }}>
+            <Body>{t("sfContent.mobileImageHint")}</Body>
+            {mobileImageUri ? (
+              <View style={styles.heroImagePhone} testID="hero-mobile-image-preview">
+                <Image
+                  source={{ uri: mobileImageUri }}
+                  style={styles.heroImageFill}
+                  resizeMode="cover"
+                  accessibilityLabel={t("sfContent.mobileImage")}
+                />
+              </View>
+            ) : null}
+            <View style={styles.imageActions}>
+              <PrimaryButton
+                label={
+                  uploading === "mobileImage"
+                    ? t("sfContent.uploading")
+                    : form.mobileImage
+                      ? t("sfContent.replaceMobileImage")
+                      : t("sfContent.chooseMobileImage")
+                }
+                icon="cellphone"
+                variant="secondary"
+                disabled={uploading !== null || saving}
+                testID="hero-mobile-image-pick"
+                onPress={() => void pickImage("mobileImage")}
+              />
+              {form.mobileImage ? (
+                <TextButton
+                  label={t("sfContent.removeImage")}
+                  testID="hero-mobile-image-remove"
+                  onPress={() => {
+                    update("mobileImage", null);
+                    setMobilePreview(null);
+                  }}
+                />
+              ) : null}
+            </View>
+          </View>
+        ) : null}
         {form.image ? (
           <TextField
             label={t("sfContent.imageAlt")}
@@ -335,6 +418,16 @@ function ContentEditor({
           testID="hero-cta-href"
           error={errors.ctaHref}
         />
+        {form.layout === "split" ? (
+          <HeroProductEditor
+            client={client}
+            form={form}
+            errors={errors}
+            products={products.state}
+            reloadProducts={products.reload}
+            update={update}
+          />
+        ) : null}
       </FormSection>
 
       <FormSection title={t("sfContent.featuredSection")} icon="star-outline">
@@ -359,7 +452,7 @@ function ContentEditor({
               onChange={(v) => update("featuredProductIds", v)}
               ordered
               max={MAX_FEATURED_PRODUCTS}
-              describe={(item) => (item.status === "active" ? item.styleCode : item.status)}
+              describe={productWebsiteHint}
               error={errors.featuredProductIds}
               testIDPrefix="featured-products"
             />
@@ -393,10 +486,21 @@ function ContentEditor({
         </AsyncBlock>
       </FormSection>
 
+      {stale ? (
+        <Notice
+          tone="warning"
+          testID="storefront-content-stale"
+          title={t("sfContent.changedTitle")}
+          message={t("sfContent.changedMsg")}
+          action={
+            <TextButton label={t("sfContent.reloadLatest")} icon="refresh" onPress={onReload} />
+          }
+        />
+      ) : null}
       <PrimaryButton
         label={saving ? t("common.saving") : t("sfContent.save")}
         icon="content-save-outline"
-        disabled={saving || uploading}
+        disabled={saving || uploading !== null}
         testID="storefront-content-save"
         onPress={save}
       />
@@ -415,6 +519,13 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "center",
     },
     heroImageFill: { width: "100%", height: "100%" },
+    heroImageWide: { aspectRatio: 16 / 9 },
+    heroImagePhone: {
+      width: 140,
+      aspectRatio: 9 / 16,
+      borderRadius: radius.md,
+      overflow: "hidden",
+    },
     heroPlaceholder: {
       color: colors.inkMuted,
       ...typography.caption,

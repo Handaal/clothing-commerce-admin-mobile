@@ -283,7 +283,13 @@ function ManageContent({
 const useStyles = createThemedStyles((colors) => {
   const styles = StyleSheet.create({
     statusCard: { gap: spacing.md },
-    statusHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    statusHeader: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: spacing.sm,
+    },
     statusActions: { gap: spacing.sm },
     list: { gap: spacing.sm },
     rowTop: { flexDirection: "row", alignItems: "center", gap: spacing.md },

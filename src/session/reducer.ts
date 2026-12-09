@@ -4,9 +4,9 @@ import type { ClassifiedCommerceError } from "../commerce/errors";
 import type { TenantMembership, TenantResolution } from "../tenant/selection";
 
 // The authenticated-session state machine, kept pure so its transitions (including the sign-out
-// reset) are unit-testable without React, Clerk, or native modules.
+// reset) are unit-testable without React or native modules.
 export type SessionState =
-  | { phase: "initializing" } // waiting for Clerk to load
+  | { phase: "initializing" } // reading the saved sign-in
   | { phase: "signed-out" }
   | { phase: "bootstrapping" } // calling /me/tenants
   | { phase: "no-access" } // authenticated but zero active tenants
@@ -16,7 +16,6 @@ export type SessionState =
   | { phase: "error"; error: ClassifiedCommerceError };
 
 export type SessionAction =
-  | { type: "clerk-loading" }
   | { type: "signed-out" }
   | { type: "bootstrap-start" }
   | { type: "resolved"; resolution: TenantResolution }
@@ -33,9 +32,6 @@ export const initialSessionState: SessionState = { phase: "initializing" };
 
 export function sessionReducer(state: SessionState, action: SessionAction): SessionState {
   switch (action.type) {
-    case "clerk-loading":
-      return { phase: "initializing" };
-
     case "signed-out":
       // Hard reset: no tenant, context, or error state survives sign-out.
       return { phase: "signed-out" };

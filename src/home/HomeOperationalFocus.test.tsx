@@ -71,7 +71,7 @@ describe("HomeOperationalFocus", () => {
     expect(screen.getByText("2 on hand")).toBeTruthy();
     expect(screen.getByTestId(`home-supplier-due-${SUPPLIER_A}`)).toBeTruthy();
     expect(client.listOrders).toHaveBeenCalledWith({ status: "placed", limit: 3 });
-    expect(screen.getByText(/display cue, not an availability or reorder rule/)).toBeTruthy();
+    expect(screen.getByText(/Low = 5 or fewer/)).toBeTruthy();
   });
 
   it("routes an order and supplier row to their real identifiers", async () => {
@@ -121,7 +121,7 @@ describe("HomeOperationalFocus", () => {
     } as unknown as TenantCommerceClient;
     renderFocus({ client });
 
-    expect(await screen.findByText("Website orders to ship (2)")).toBeTruthy();
+    expect(await screen.findByText("To ship (2)")).toBeTruthy();
     const rows = screen
       .getAllByTestId(/^home-order-/u)
       .map((row) => row.getAttribute("data-testid"));

@@ -7,45 +7,45 @@ import type {
   PosLoginSummary,
   TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
-import { ApiHttpError } from "@shifted/clothing-commerce-sdk";
+import { AccountPasswordSchema, ApiHttpError } from "@shifted/clothing-commerce-sdk";
 
+import { parseMoneyInput } from "../attendance/model";
+import { OPERATING_CURRENCY } from "../commerce/currency";
 import { useI18n } from "../i18n";
 import {
   Badge,
   Body,
+  ConfirmButton,
   InfoRow,
   Notice,
   PageHeader,
   PrimaryButton,
+  NumberField,
   ScrollScreen,
   SelectField,
   SkeletonRows,
   TextButton,
   TextField,
 } from "../ui/components";
+import { createTeamAccount, isPosPinFormat, type PosRole } from "./team-account";
 
 /**
- * ADR-043 — the Clerk-free bootstrap for the POS. The POS has no Clerk at all, so the business owner (already
- * signed in to Admin Mobile with its own, unchanged authentication) creates the FIRST POS admin here; that admin
- * then manages further POS accounts in the POS Team desk. Everything goes through the existing authorized API
- * (`createPosLogin`: tenant-wide `staff.manage` + anti-escalation re-checked server-side). There is no default PIN,
- * no support code and no open registration: the owner chooses the PIN, it is sent once over the protected
- * transport for server-side hashing, and it is never stored, logged or shown again.
- *
- * PIN rule (same as the API and the POS): ASCII digits only, at least 4, NO maximum, never filtered or truncated.
+ * ADR-045: one account per person. A username and PIN for the tills, and optionally a password for Admin Mobile.
+ * Everything goes through the authorized API (tenant-wide `staff.manage`, anti-escalation re-checked on the
+ * server). Secrets are sent once for hashing and are never stored, logged or shown again.
  */
 export type PosAccountsClient = Pick<
   TenantCommerceClient,
-  "listPosLogins" | "createPosLogin" | "listAssignableStaffRoles" | "listAssignableStaffScopes"
+  | "listPosLogins"
+  | "createPosLogin"
+  | "listAssignableStaffRoles"
+  | "listAssignableStaffScopes"
+  | "setCompensation"
+  | "setStaffPassword"
 >;
 
-export const POS_PIN_MIN_LENGTH = 4;
-export function isPosPinFormat(value: string): boolean {
-  return value.length >= POS_PIN_MIN_LENGTH && /^[0-9]+$/.test(value);
-}
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,30}$/;
 
-type PosRole = "admin" | "cashier";
 interface Draft {
   displayName: string;
   username: string;
@@ -53,6 +53,10 @@ interface Draft {
   posRole: PosRole;
   roleId: string | null;
   scopeId: string | null;
+  /** Monthly salary (major units) — every staff member is created with one so payroll includes them. */
+  salary: string;
+  /** Empty = no Admin Mobile access. */
+  password: string;
 }
 const EMPTY: Draft = {
   displayName: "",
@@ -61,6 +65,8 @@ const EMPTY: Draft = {
   posRole: "admin",
   roleId: null,
   scopeId: null,
+  salary: "",
+  password: "",
 };
 
 function newKey(): string {
@@ -68,12 +74,20 @@ function newKey(): string {
 }
 
 export interface PosAccountsScreenProps {
+  currency?: string;
+  generateIdempotencyKey?: () => string;
   client: PosAccountsClient | null;
   canManage: boolean;
   onBack: () => void;
 }
 
-export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScreenProps) {
+export function PosAccountsScreen({
+  client,
+  canManage,
+  onBack,
+  generateIdempotencyKey = newKey,
+  currency = OPERATING_CURRENCY,
+}: PosAccountsScreenProps) {
   const { t } = useI18n();
   const [items, setItems] = useState<readonly PosLoginSummary[] | null>(null);
   const [roles, setRoles] = useState<readonly AssignableStaffRole[]>([]);
@@ -83,7 +97,9 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [key, setKey] = useState(newKey);
+  /** Set once the account exists, so a retry only finishes its salary and password. */
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [key, setKey] = useState(generateIdempotencyKey);
 
   const load = useCallback(async () => {
     if (!client) return;
@@ -109,15 +125,19 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
 
   const startCreate = () => {
     const tenantScope = scopes.find((scope) => scope.scopeMode === "tenant") ?? scopes[0] ?? null;
+    const posRole: PosRole = (items ?? []).some((item) => item.posRole === "admin")
+      ? "cashier"
+      : "admin";
     const managerRole =
       roles.find((role) => role.permissionKeys.includes("staff.manage")) ?? roles[0] ?? null;
     setDraft({
       ...EMPTY,
-      posRole: (items ?? []).some((item) => item.posRole === "admin") ? "cashier" : "admin",
+      posRole,
       roleId: managerRole?.roleId ?? null,
       scopeId: tenantScope?.accessScopeId ?? null,
     });
-    setKey(newKey());
+    setKey(generateIdempotencyKey());
+    setCreatedId(null);
     setFieldError(null);
     setNotice(null);
   };
@@ -129,37 +149,62 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
     if (!USERNAME_PATTERN.test(username)) return setFieldError(t("posAccounts.err.username"));
     if (!isPosPinFormat(draft.pin)) return setFieldError(t("posAccounts.err.pin"));
     if (!draft.roleId || !draft.scopeId) return setFieldError(t("posAccounts.err.access"));
+    if (draft.salary.trim() === "") return setFieldError(t("addStaff.err.salary"));
+    const salary = parseMoneyInput(draft.salary);
+    if (!salary.ok) return setFieldError(salary.error);
+    const password = draft.password || null;
+    if (
+      password &&
+      (!AccountPasswordSchema.safeParse(password).success ||
+        password.toLowerCase().includes(username))
+    )
+      return setFieldError(t("setup.err.password"));
     setBusy(true);
     setFieldError(null);
+    let madeId = createdId;
     try {
-      await client.createPosLogin({
-        idempotencyKey: key,
-        username,
-        pin: draft.pin,
-        displayName: draft.displayName.trim(),
-        roleId: draft.roleId,
-        accessScopeId: draft.scopeId,
-        posRole: draft.posRole,
-        posPermissions: [],
-      });
+      await createTeamAccount(
+        client,
+        {
+          displayName: draft.displayName.trim(),
+          username,
+          pin: draft.pin,
+          password,
+          posRole: draft.posRole,
+          roleId: draft.roleId,
+          accessScopeId: draft.scopeId,
+          baseSalaryMinor: salary.amountMinor,
+          currency,
+        },
+        {
+          idempotencyKey: key,
+          createdId,
+          onCreated: (id) => {
+            madeId = id;
+            setCreatedId(id);
+          },
+        },
+      );
       setDraft(null);
       setNotice({ tone: "success", text: t("posAccounts.created", { username }) });
       await load();
     } catch (error) {
-      // The PIN is cleared on any failure and never echoed.
-      setDraft((current) => (current ? { ...current, pin: "" } : current));
+      // The PIN is cleared on any failure and never echoed. Once the account exists it is no longer needed.
+      if (madeId === null) setDraft((current) => (current ? { ...current, pin: "" } : current));
       const code = error instanceof ApiHttpError ? error.code : undefined;
       const status = error instanceof ApiHttpError ? error.status : undefined;
       setNotice({
         tone: "danger",
         text:
-          code === "USERNAME_TAKEN" || status === 409
-            ? t("posAccounts.err.taken")
-            : status === 403
-              ? t("posAccounts.err.denied")
-              : status === 400
-                ? t("posAccounts.err.pin")
-                : t("posAccounts.err.save"),
+          madeId !== null
+            ? t("setup.err.personPart", { name: draft.displayName.trim() })
+            : code === "USERNAME_TAKEN" || status === 409
+              ? t("posAccounts.err.taken")
+              : status === 403
+                ? t("posAccounts.err.denied")
+                : status === 400
+                  ? t("posAccounts.err.pin")
+                  : t("posAccounts.err.save"),
       });
     } finally {
       setBusy(false);
@@ -169,16 +214,15 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
   if (!client) {
     return (
       <ScrollScreen>
-        <PageHeader title={t("posAccounts.title")} />
+        <PageHeader title={t("posAccounts.title")} onBack={onBack} />
         <Notice tone="warning" message={t("posAccounts.unavailable")} />
-        <TextButton label={t("posAccounts.back")} onPress={onBack} />
       </ScrollScreen>
     );
   }
 
   return (
     <ScrollScreen>
-      <PageHeader title={t("posAccounts.title")} icon="account-group" />
+      <PageHeader title={t("posAccounts.title")} icon="account-group" onBack={onBack} />
       {notice ? (
         <Notice tone={notice.tone} message={notice.text} testID="pos-accounts-notice" />
       ) : null}
@@ -203,6 +247,19 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
                 )}
                 tone={item.status === "active" ? "success" : "neutral"}
               />
+              {item.hasAppPassword ? (
+                <Badge label={t("posAccounts.appAccess")} tone="brand" />
+              ) : null}
+              {canManage ? (
+                <AppPasswordEditor
+                  client={client}
+                  item={item}
+                  onSaved={() => {
+                    setNotice({ tone: "success", text: t("posAccounts.passwordSaved") });
+                    void load();
+                  }}
+                />
+              ) : null}
             </View>
           ))}
         </View>
@@ -252,7 +309,12 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
               { value: "cashier", label: t("posAccounts.role.cashier") },
             ]}
             selected={draft.posRole}
-            onSelect={(value) => setDraft({ ...draft, posRole: value as PosRole })}
+            onSelect={(value) =>
+              setDraft({
+                ...draft,
+                posRole: value as PosRole,
+              })
+            }
             testIDPrefix="pos-accounts-posrole"
           />
           <SelectField
@@ -272,6 +334,22 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
             onSelect={(scopeId) => setDraft({ ...draft, scopeId })}
             testIDPrefix="pos-accounts-scope"
           />
+          <NumberField
+            label={t("addStaff.salary", { currency })}
+            value={draft.salary}
+            onChangeText={(salary) => setDraft({ ...draft, salary })}
+            testID="pos-accounts-salary"
+            required
+          />
+          <TextField
+            label={t("posAccounts.field.password")}
+            value={draft.password}
+            onChangeText={(value) => setDraft({ ...draft, password: value })}
+            hint={t("posAccounts.passwordHint")}
+            secure
+            autoCapitalize="none"
+            testID="pos-accounts-password"
+          />
           {fieldError ? (
             <Notice tone="danger" message={fieldError} testID="pos-accounts-error" />
           ) : null}
@@ -284,7 +362,98 @@ export function PosAccountsScreen({ client, canManage, onBack }: PosAccountsScre
           <TextButton label={t("posAccounts.cancel")} onPress={() => setDraft(null)} />
         </View>
       ) : null}
-      <TextButton label={t("posAccounts.back")} onPress={onBack} />
     </ScrollScreen>
+  );
+}
+
+/** Gives someone a new Admin Mobile password (they forgot it, or never had one), or takes their access away. */
+function AppPasswordEditor({
+  client,
+  item,
+  onSaved,
+}: {
+  client: PosAccountsClient;
+  item: PosLoginSummary;
+  onSaved: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (next: string | null) => {
+    if (busy) return;
+    if (next !== null && !AccountPasswordSchema.safeParse(next).success)
+      return setError(t("setup.err.password"));
+    setBusy(true);
+    setError(null);
+    try {
+      await client.setStaffPassword({ membershipId: item.membershipId, password: next });
+      setOpen(false);
+      setPassword("");
+      onSaved();
+    } catch (cause) {
+      const code = cause instanceof ApiHttpError ? cause.code : undefined;
+      setError(
+        t(
+          code === "CURRENT_PASSWORD_REQUIRED"
+            ? "posAccounts.ownPassword"
+            : code === "WEAK_PASSWORD"
+              ? "setup.err.password"
+              : code === "OWNER_REQUIRED"
+                ? "posAccounts.ownerOnly"
+                : code === "ACCOUNT_ESCALATION_DENIED"
+                  ? "posAccounts.err.denied"
+                  : "account.failed",
+        ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <TextButton
+        label={t("posAccounts.setPassword")}
+        icon="cellphone-key"
+        onPress={() => setOpen(true)}
+        testID={`pos-account-password-${item.username}`}
+      />
+    );
+  return (
+    <View>
+      <TextField
+        label={t("posAccounts.field.password")}
+        value={password}
+        onChangeText={setPassword}
+        hint={t("posAccounts.passwordHint")}
+        error={error}
+        secure
+        autoCapitalize="none"
+        testID="pos-account-new-password"
+      />
+      <PrimaryButton
+        label={t("posAccounts.setPassword")}
+        disabled={busy}
+        onPress={() => void save(password)}
+        testID="pos-account-save-password"
+      />
+      {item.hasAppPassword ? (
+        <ConfirmButton
+          label={t("posAccounts.removePassword")}
+          confirmLabel={t("posAccounts.removePassword")}
+          onConfirm={() => void save(null)}
+          disabled={busy}
+        />
+      ) : null}
+      <TextButton
+        label={t("posAccounts.cancel")}
+        onPress={() => {
+          setOpen(false);
+          setPassword("");
+          setError(null);
+        }}
+      />
+    </View>
   );
 }

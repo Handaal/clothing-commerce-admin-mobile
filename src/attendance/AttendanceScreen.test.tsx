@@ -10,8 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MEMBERSHIP_A, TENANT_A, meContext, tenant } from "../test-support/fixtures";
 import { createMemoryTenantStorage } from "../tenant/storage";
 import { AttendanceScreen } from "./AttendanceScreen";
+import { pickCalendarDay } from "../test-support/date-picker";
 
 const mocks = vi.hoisted(() => ({
+  listStaff: vi.fn(),
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
   getMyAttendance: vi.fn(),
@@ -23,17 +25,13 @@ const mocks = vi.hoisted(() => ({
   addAttendanceEntry: vi.fn(),
   updateAttendanceEntry: vi.fn(),
   removeAttendanceEntry: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -42,6 +40,7 @@ vi.mock("../commerce/client", () => ({
     getMyTenants: mocks.getMyTenants,
     withTenant: (tenantId: string) => ({
       tenantId,
+      listStaff: mocks.listStaff,
       getContext: mocks.getContext,
       getMyAttendance: mocks.getMyAttendance,
       clockIn: mocks.clockIn,
@@ -113,6 +112,10 @@ function renderScreen(context?: ReturnType<typeof meContext>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.listStaff.mockResolvedValue({
+    items: [{ membershipId: MEMBERSHIP_A, displayName: "Layla Hassan", position: null }],
+    pageInfo: { nextCursor: null, hasMore: false },
+  });
   mocks.getMyTenants.mockResolvedValue([tenant(TENANT_A, "Acme", MEMBERSHIP_A)]);
   mocks.getContext.mockResolvedValue(meContext(TENANT_A));
   mocks.getMyAttendance.mockResolvedValue(myAttendance(false));
@@ -141,17 +144,17 @@ describe("AttendanceScreen", () => {
 
   it("adds a manual attendance entry for a manager", async () => {
     renderScreen();
-    fireEvent.change(await screen.findByTestId("attendance-entry-membership"), {
-      target: { value: MEMBERSHIP_A },
-    });
-    fireEvent.change(screen.getByTestId("attendance-entry-clockin"), {
-      target: { value: "2026-10-01T09:00:00Z" },
-    });
+    fireEvent.click(await screen.findByTestId(`attendance-entry-membership-${MEMBERSHIP_A}`));
+    fireEvent.click(screen.getByTestId("attendance-entry-clockin"));
+    pickCalendarDay("attendance-entry-clockin", "2026-10-01");
+    // 09:00 is the default start time; nudge it to 09:05 to exercise the stepper.
+    fireEvent.click(screen.getByTestId("attendance-entry-clockin-minute-up"));
+    fireEvent.click(screen.getByTestId("attendance-entry-clockin-apply"));
     fireEvent.click(screen.getByTestId("attendance-entry-submit"));
     await waitFor(() => expect(mocks.addAttendanceEntry).toHaveBeenCalledTimes(1));
     expect(mocks.addAttendanceEntry).toHaveBeenCalledWith({
       membershipId: MEMBERSHIP_A,
-      clockIn: "2026-10-01T09:00:00Z",
+      clockIn: new Date(2026, 9, 1, 9, 5).toISOString(),
     });
   });
 

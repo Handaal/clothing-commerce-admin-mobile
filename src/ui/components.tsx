@@ -22,7 +22,7 @@ import { directionalIcon, endAlign, startAlign, useI18n } from "../i18n";
 import { BrandSpinner } from "./BrandSpinner";
 import { FitText } from "./FitText";
 import { haptic } from "./haptics";
-import { statusLabel, statusTone } from "./status";
+import { channelLabel, statusLabel, statusTone } from "./status";
 import { AppIcon, type AppIconName } from "./Icon";
 import { layout, radius, shadows, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
@@ -86,6 +86,7 @@ export function Screen({ children }: { children: ReactNode }) {
 /** A vertically scrolling variant of {@link Screen}, for list and detail surfaces. */
 export function ScrollScreen({
   children,
+  fixedHeader,
   wide = false,
   persistentAction,
   scrollToTopSignal,
@@ -93,6 +94,8 @@ export function ScrollScreen({
   refreshing = false,
 }: {
   children: ReactNode;
+  /** Stays visible above the scrolling content, inside the screen's safe area. */
+  fixedHeader?: ReactNode;
   wide?: boolean;
   persistentAction?: ReactNode;
   scrollToTopSignal?: number;
@@ -110,6 +113,7 @@ export function ScrollScreen({
   }, [scrollToTopSignal]);
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={[styles.safeArea, { direction: dir }]}>
+      {fixedHeader}
       <KeyboardAvoidingView
         style={styles.keyboardAvoider}
         // iOS lifts with padding; Android resizes with the inset. Web renders it as a plain view.
@@ -285,6 +289,8 @@ export function FormSection({
   testID?: string;
 }) {
   const { styles, colors } = useStyles();
+  const { t } = useI18n();
+  const [infoOpen, setInfoOpen] = useState(false);
   return (
     <Surface testID={testID} style={styles.formSection}>
       <View style={styles.formSectionHeader}>
@@ -295,8 +301,27 @@ export function FormSection({
         ) : null}
         <View style={styles.formSectionCopy}>
           <Text style={styles.sectionTitle}>{title}</Text>
-          {description ? <Text style={styles.sectionDescription}>{description}</Text> : null}
+          {description && infoOpen ? (
+            <Text style={styles.sectionDescription}>{description}</Text>
+          ) : null}
         </View>
+        {description ? (
+          <Pressable
+            testID={testID ? `${testID}-info` : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.moreInfo")}
+            accessibilityState={{ expanded: infoOpen }}
+            hitSlop={10}
+            onPress={() => setInfoOpen((open) => !open)}
+            style={({ pressed }) => [styles.infoButton, pressed && styles.buttonPressed]}
+          >
+            <AppIcon
+              name={infoOpen ? "information" : "information-outline"}
+              size={18}
+              color={infoOpen ? colors.brand : colors.inkSubtle}
+            />
+          </Pressable>
+        ) : null}
       </View>
       {children}
     </Surface>
@@ -529,7 +554,10 @@ export function AccordionTrigger({
       </View>
       <View style={styles.accordionCopy}>
         <Text style={styles.accordionTitle}>{title}</Text>
-        {description ? <Text style={styles.accordionDescription}>{description}</Text> : null}
+        {/* Collapsed rows show just the title; the description appears once the section opens. */}
+        {description && expanded ? (
+          <Text style={styles.accordionDescription}>{description}</Text>
+        ) : null}
       </View>
       <AppIcon name={expanded ? "chevron-up" : "chevron-down"} size={22} color={colors.inkSubtle} />
     </Pressable>
@@ -662,7 +690,7 @@ export function Badge({
 }: {
   label: string;
   testID?: string;
-  tone?: "neutral" | "brand" | "success" | "warning" | "danger";
+  tone?: "neutral" | "brand" | "success" | "warning" | "danger" | "online" | "pos";
 }) {
   const { styles, badgeStyles, badgeDotColor, badgeTextStyles } = useStyles();
   const { isRTL, dir } = useI18n();
@@ -695,6 +723,17 @@ function badgeTone(label: string): "neutral" | "brand" | "success" | "warning" |
   // success/warning/danger colors remain meaningful and visually scarce.
   if (["online", "pos", "read", "manage"].includes(value)) return "neutral";
   return "neutral";
+}
+
+/**
+ * The order-channel flag: online in blue, POS in violet — distinct from the status colours so the
+ * two channels are told apart at a glance. Any other channel falls back to a neutral badge.
+ */
+export function ChannelBadge({ channel, testID }: { channel: string; testID?: string }) {
+  const { t } = useI18n();
+  const value = channel.toLowerCase();
+  const tone = value === "online" ? "online" : value === "pos" ? "pos" : "neutral";
+  return <Badge label={channelLabel(channel, t)} tone={tone} testID={testID} />;
 }
 
 /** A pressable list row. Purely navigational — it never performs a mutation. */
@@ -733,7 +772,7 @@ export function PressableRow({
   );
 }
 
-/** A non-interactive list row (the visual sibling of {@link PressableRow}) for read-only surfaces. */
+/** A non-interactive card row (the visual sibling of {@link PressableRow}); children stack vertically. */
 export function SurfaceRow({
   testID,
   children,
@@ -750,7 +789,11 @@ export function SurfaceRow({
       testID={testID}
       style={[styles.row, { direction: dir }, density === "compact" && styles.rowCompact]}
     >
-      {children}
+      {/* Stacked like PressableRow's content: a title and its facts read top-to-bottom and wrap
+          inside the card, instead of lining up sideways and running off the screen. */}
+      <View style={[styles.rowContent, density === "compact" && styles.rowContentCompact]}>
+        {children}
+      </View>
     </View>
   );
 }
@@ -869,7 +912,7 @@ export function PrimaryButton({
     >
       {icon ? (
         <AppIcon
-          name={icon}
+          name={directionalIcon(icon, isRTL)}
           size={19}
           color={variant === "primary" ? colors.onBrand : colors.brand}
         />
@@ -940,7 +983,8 @@ export function TextButton({
       onPress={onPress}
       style={styles.textButton}
     >
-      {icon ? <AppIcon name={icon} size={18} color={colors.brand} /> : null}
+      {/* Arrows/chevrons mirror in Arabic so "back" still points toward where you came from. */}
+      {icon ? <AppIcon name={directionalIcon(icon, isRTL)} size={18} color={colors.brand} /> : null}
       <Text style={[styles.textButtonLabel, readingDirection(isRTL)]}>{label}</Text>
     </Pressable>
   );
@@ -1095,14 +1139,62 @@ export function EmptyState({
   );
 }
 
-/** A field label with an optional "required" marker. */
-export function FieldLabel({ label, required }: { label: string; required?: boolean }) {
-  const { styles } = useStyles();
-  const { isRTL } = useI18n();
-  return (
+/**
+ * A field label with an optional "required" marker. When `onToggleInfo` is given, a small ⓘ sits
+ * after the label: guidance stays one tap away instead of a paragraph under every field.
+ */
+export function FieldLabel({
+  label,
+  required,
+  infoOpen,
+  onToggleInfo,
+  infoTestID,
+}: {
+  label: string;
+  required?: boolean;
+  infoOpen?: boolean;
+  onToggleInfo?: () => void;
+  infoTestID?: string;
+}) {
+  const { styles, colors } = useStyles();
+  const { isRTL, t, dir } = useI18n();
+  const text = (
     <Text style={[styles.fieldLabel, readingDirection(isRTL)]}>
       {label}
       {required ? <Text style={styles.requiredMark}> *</Text> : null}
+    </Text>
+  );
+  if (!onToggleInfo) return text;
+  return (
+    <View style={[styles.fieldLabelRow, { direction: dir }]}>
+      {text}
+      <Pressable
+        testID={infoTestID}
+        accessibilityRole="button"
+        accessibilityLabel={t("common.moreInfo")}
+        accessibilityState={{ expanded: !!infoOpen }}
+        hitSlop={10}
+        onPress={onToggleInfo}
+        style={({ pressed }) => [styles.infoButton, pressed && styles.buttonPressed]}
+      >
+        <AppIcon
+          name={infoOpen ? "information" : "information-outline"}
+          size={16}
+          color={infoOpen ? colors.brand : colors.inkSubtle}
+        />
+      </Pressable>
+    </View>
+  );
+}
+
+/** Field guidance revealed by the label's ⓘ. */
+function FieldHint({ hint, open, testID }: { hint?: string; open: boolean; testID?: string }) {
+  const { styles } = useStyles();
+  const { isRTL } = useI18n();
+  if (!hint || !open) return null;
+  return (
+    <Text testID={testID} style={[styles.fieldHint, readingDirection(isRTL)]}>
+      {hint}
     </Text>
   );
 }
@@ -1145,11 +1237,19 @@ export function NumberField({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
+  const [hintOpen, setHintOpen] = useState(false);
   return (
     <View style={styles.field}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel
+        label={label}
+        required={required}
+        infoOpen={hintOpen}
+        onToggleInfo={hint ? () => setHintOpen((open) => !open) : undefined}
+        infoTestID={testID ? `${testID}-info` : undefined}
+      />
       <TextInput
         testID={testID}
+        accessibilityLabel={label}
         style={[
           styles.input,
           readingDirection(isRTL),
@@ -1165,8 +1265,8 @@ export function NumberField({
         placeholderTextColor={colors.inkSubtle}
       />
       <FieldError message={error} testID={testID ? `${testID}-error` : undefined} />
-      {!error && hint ? (
-        <Text style={[styles.fieldHint, readingDirection(isRTL)]}>{hint}</Text>
+      {!error ? (
+        <FieldHint hint={hint} open={hintOpen} testID={testID ? `${testID}-hint` : undefined} />
       ) : null}
     </View>
   );
@@ -1205,11 +1305,19 @@ export function TextField({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
+  const [hintOpen, setHintOpen] = useState(false);
   return (
     <View style={styles.field}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel
+        label={label}
+        required={required}
+        infoOpen={hintOpen}
+        onToggleInfo={hint ? () => setHintOpen((open) => !open) : undefined}
+        infoTestID={testID ? `${testID}-info` : undefined}
+      />
       <TextInput
         testID={testID}
+        accessibilityLabel={label}
         style={[
           styles.input,
           readingDirection(isRTL),
@@ -1229,9 +1337,9 @@ export function TextField({
       />
       {error ? (
         <FieldError message={error} testID={testID ? `${testID}-error` : undefined} />
-      ) : hint ? (
-        <Text style={[styles.fieldHint, readingDirection(isRTL)]}>{hint}</Text>
-      ) : null}
+      ) : (
+        <FieldHint hint={hint} open={hintOpen} testID={testID ? `${testID}-hint` : undefined} />
+      )}
     </View>
   );
 }
@@ -1299,6 +1407,7 @@ export function Toggle({
     <Pressable
       testID={testID}
       accessibilityRole="switch"
+      accessibilityLabel={label}
       accessibilityState={{ checked: value, disabled }}
       disabled={disabled}
       onPress={() => onValueChange(!value)}
@@ -1494,7 +1603,10 @@ export function SelectField({
   required,
   error,
   placeholder,
+  variant = "list",
 }: {
+  /** "chips": a short list renders as one scrollable row of chips instead of stacked radio rows. */
+  variant?: "list" | "chips";
   label: string;
   options: SelectOption[];
   selected: string | null;
@@ -1566,6 +1678,13 @@ export function SelectField({
       <FieldLabel label={label} required={required} />
       {options.length === 0 ? (
         <Text style={styles.body}>{emptyLabel ?? t("common.noOptions")}</Text>
+      ) : variant === "chips" && !collapsed ? (
+        <FilterChips
+          options={options.map((option) => ({ value: option.value, label: option.label }))}
+          selected={selected ?? ""}
+          onSelect={(value) => onSelect(value)}
+          testIDPrefix={testIDPrefix}
+        />
       ) : collapsed ? (
         <Pressable
           testID={testIDPrefix ? `${testIDPrefix}-trigger` : undefined}
@@ -1651,6 +1770,8 @@ const useStyles = createThemedStyles((colors) => {
     success: { backgroundColor: colors.successSoft, borderColor: colors.successBorder },
     warning: { backgroundColor: colors.warningSoft, borderColor: colors.warningBorder },
     danger: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerBorder },
+    online: { backgroundColor: colors.infoSoft, borderColor: colors.infoBorder },
+    pos: { backgroundColor: colors.channelPosSoft, borderColor: colors.channelPosBorder },
   });
 
   const badgeTextStyles = StyleSheet.create({
@@ -1659,6 +1780,8 @@ const useStyles = createThemedStyles((colors) => {
     success: { color: colors.success },
     warning: { color: colors.warning },
     danger: { color: colors.danger },
+    online: { color: colors.info },
+    pos: { color: colors.channelPos },
   });
 
   const badgeDotColor = {
@@ -1667,6 +1790,8 @@ const useStyles = createThemedStyles((colors) => {
     success: colors.success,
     warning: colors.warning,
     danger: colors.danger,
+    online: colors.info,
+    pos: colors.channelPos,
   } as const;
 
   const surfaceToneStyles = StyleSheet.create({
@@ -1753,7 +1878,12 @@ const useStyles = createThemedStyles((colors) => {
       backgroundColor: colors.brandSoft,
     },
     actionDockButtonPrimary: { backgroundColor: colors.brand },
-    actionDockLabel: { color: colors.brand, ...typography.caption, fontWeight: "800" },
+    actionDockLabel: {
+      flexShrink: 1,
+      color: colors.brand,
+      ...typography.caption,
+      fontWeight: "800",
+    },
     actionDockLabelPrimary: { color: colors.onBrand },
     pageHeader: { gap: spacing.md, marginBottom: spacing.sm },
     pageHeaderRow: {
@@ -1834,7 +1964,7 @@ const useStyles = createThemedStyles((colors) => {
       borderWidth: 1,
       borderColor: colors.brandSoftStrong,
     },
-    formSectionCopy: { flex: 1, gap: spacing.xs },
+    formSectionCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
     sectionDescription: { color: colors.inkMuted, ...typography.caption },
     notice: {
       flexDirection: "row",
@@ -1851,7 +1981,7 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "center",
       borderRadius: radius.sm,
     },
-    noticeCopy: { flex: 1, gap: spacing.xs },
+    noticeCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
     noticeTitle: { ...typography.cardTitle },
     noticeMessage: { ...typography.bodySmall },
     noticeAction: { marginTop: spacing.xs },
@@ -1902,7 +2032,7 @@ const useStyles = createThemedStyles((colors) => {
     filterChipCountText: { color: colors.inkMuted, ...typography.micro, fontWeight: "800" },
     filterChipCountTextActive: { color: colors.onBrand },
     accordionTrigger: {
-      minHeight: 72,
+      minHeight: 60,
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.md,
@@ -1925,7 +2055,7 @@ const useStyles = createThemedStyles((colors) => {
       backgroundColor: colors.brandSoft,
     },
     accordionIconExpanded: { backgroundColor: colors.brand },
-    accordionCopy: { flex: 1, gap: 2 },
+    accordionCopy: { flex: 1, minWidth: 0, gap: 2 },
     accordionTitle: { color: colors.ink, ...typography.cardTitle },
     accordionDescription: { color: colors.inkMuted, ...typography.caption },
     metricCard: {
@@ -1990,6 +2120,9 @@ const useStyles = createThemedStyles((colors) => {
     responsiveListItemWide: { width: "48.8%", flexGrow: 1 },
     badge: {
       alignSelf: "flex-start",
+      // Long localized statuses wrap inside the pill instead of pushing past the row/card edge.
+      maxWidth: "100%",
+      flexShrink: 1,
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
@@ -2019,6 +2152,7 @@ const useStyles = createThemedStyles((colors) => {
     },
     badgeDot: { width: 6, height: 6, borderRadius: radius.pill },
     badgeText: {
+      flexShrink: 1,
       ...typography.micro,
       fontWeight: "800",
       letterSpacing: 0.6,
@@ -2037,7 +2171,7 @@ const useStyles = createThemedStyles((colors) => {
       ...shadows.card,
     },
     rowInteractive: {},
-    rowContent: { flex: 1, gap: spacing.sm },
+    rowContent: { flex: 1, minWidth: 0, gap: spacing.sm },
     rowCompact: { minHeight: 62, padding: spacing.md, borderRadius: radius.md },
     rowContentCompact: { gap: spacing.xs },
     rowPressed: { opacity: 0.9, transform: [{ scale: 0.992 }] },
@@ -2162,7 +2296,12 @@ const useStyles = createThemedStyles((colors) => {
       borderColor: colors.borderStrong,
       backgroundColor: colors.surface,
     },
-    dialogCancelText: { color: colors.inkMuted, ...typography.body, fontWeight: "800" },
+    dialogCancelText: {
+      color: colors.inkMuted,
+      ...typography.body,
+      fontWeight: "800",
+      textAlign: "center",
+    },
     dialogConfirm: {
       flex: 1,
       minHeight: 48,
@@ -2170,9 +2309,16 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "center",
       borderRadius: radius.md,
     },
-    dialogConfirmText: { color: colors.onBrand, ...typography.body, fontWeight: "800" },
+    dialogConfirmText: {
+      color: colors.onBrand,
+      ...typography.body,
+      fontWeight: "800",
+      textAlign: "center",
+    },
     buttonDangerArmed: { backgroundColor: colors.accentStrong },
     buttonText: {
+      flexShrink: 1,
+      textAlign: "center",
       color: colors.onBrand,
       ...typography.body,
       fontWeight: "800",
@@ -2222,7 +2368,13 @@ const useStyles = createThemedStyles((colors) => {
       borderBottomWidth: 1,
       borderBottomColor: colors.borderSoft,
     },
-    infoLabel: { color: colors.inkMuted, ...typography.bodySmall, fontWeight: "600" },
+    infoLabel: {
+      flexShrink: 1,
+      maxWidth: "55%",
+      color: colors.inkMuted,
+      ...typography.bodySmall,
+      fontWeight: "600",
+    },
     infoValue: {
       color: colors.ink,
       ...typography.bodySmall,
@@ -2238,9 +2390,21 @@ const useStyles = createThemedStyles((colors) => {
       marginTop: spacing.md,
       marginBottom: spacing.xs,
     },
-    sectionHeadingMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.sm },
-    sectionTitle: { color: colors.ink, ...typography.sectionTitle },
-    sectionDetail: { color: colors.inkSubtle, ...typography.caption, fontWeight: "700" },
+    sectionHeadingMain: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    sectionTitle: { flexShrink: 1, color: colors.ink, ...typography.sectionTitle },
+    sectionDetail: {
+      flexShrink: 1,
+      maxWidth: "50%",
+      color: colors.inkSubtle,
+      ...typography.caption,
+      fontWeight: "700",
+    },
     detailCard: { gap: spacing.xs, shadowOpacity: 0, elevation: 0 },
     detailCardHeader: {
       flexDirection: "row",
@@ -2263,7 +2427,12 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "center",
       gap: spacing.xs,
     },
-    disclosureLabel: { color: colors.inkMuted, ...typography.bodySmall, fontWeight: "700" },
+    disclosureLabel: {
+      flexShrink: 1,
+      color: colors.inkMuted,
+      ...typography.bodySmall,
+      fontWeight: "700",
+    },
     disclosureBody: { gap: spacing.md },
     emptyState: {
       alignItems: "center",
@@ -2334,7 +2503,15 @@ const useStyles = createThemedStyles((colors) => {
     },
     emptyAction: { width: "100%", maxWidth: 280, marginTop: spacing.sm },
     field: { gap: spacing.sm },
-    fieldLabel: { color: colors.ink, ...typography.label, fontWeight: "700" },
+    fieldLabel: { flexShrink: 1, color: colors.ink, ...typography.label, fontWeight: "700" },
+    fieldLabelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    infoButton: {
+      minWidth: 28,
+      minHeight: 28,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.pill,
+    },
     requiredMark: { color: colors.danger, fontWeight: "800" },
     fieldError: { flexDirection: "row", alignItems: "center", gap: 6 },
     fieldErrorText: {
@@ -2389,7 +2566,7 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "space-between",
       gap: spacing.lg,
     },
-    toggleCopy: { flex: 1, gap: 2 },
+    toggleCopy: { flex: 1, minWidth: 0, gap: 2 },
     toggleLabel: { color: colors.ink, ...typography.body, fontWeight: "700" },
     toggleDescription: { color: colors.inkMuted, ...typography.caption },
     toggleControl: { padding: 2 },

@@ -1,24 +1,24 @@
 import { useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import type { CommerceErrorKind } from "../commerce/errors";
 import { t, useI18n, type MessageKey } from "../i18n";
 import { errorHeading, isRetryable } from "../products/display";
 import {
   Body,
-  Disclosure,
   Divider,
   FieldLabel,
   FilterChips,
-  InfoRow,
   LoadingBlock,
   PageHeader,
   PrimaryButton,
   ScrollScreen,
-  SelectField,
-  TextField,
   Title,
 } from "../ui/components";
+import { DateRangeField } from "../ui/DatePicker";
+import { todayIsoDay } from "../ui/date-picker-model";
+import { radius, spacing, typography } from "../ui/theme";
+import { createThemedStyles } from "../ui/useTheme";
 import type { AsyncState } from "../ui/useAsync";
 import { customDateRange, validateCustomDateRange } from "./date-range";
 import type { DatePreset, ReportDateRange, ReportMeta } from "./model";
@@ -60,9 +60,8 @@ export function DateRangeControls({
 }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<DatePreset>(value.preset);
-  const [from, setFrom] = useState(value.from ?? "");
-  const [to, setTo] = useState(value.to ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [custom, setCustom] = useState({ from: value.from ?? "", to: value.to ?? "" });
 
   function choose(next: string) {
     const preset = next as DatePreset;
@@ -71,11 +70,12 @@ export function DateRangeControls({
     if (preset !== "custom") onChange({ preset });
   }
 
-  function applyCustom() {
-    const validation = validateCustomDateRange(from, to);
+  function applyCustom(range: { from: string; to: string }) {
+    setCustom(range);
+    const validation = validateCustomDateRange(range.from, range.to);
     setError(validation);
-    const range = customDateRange(from, to);
-    if (range) onChange(range);
+    const next = customDateRange(range.from, range.to);
+    if (next) onChange(next);
   }
 
   return (
@@ -91,24 +91,18 @@ export function DateRangeControls({
         />
       </View>
       {selected === "custom" ? (
-        <View style={{ gap: 10 }}>
-          <TextField
-            label={t("report.from")}
-            value={from}
-            onChangeText={setFrom}
-            placeholder="YYYY-MM-DD"
-            testID="report-date-from"
-          />
-          <TextField
-            label={t("report.to")}
-            value={to}
-            onChangeText={setTo}
-            placeholder="YYYY-MM-DD"
-            testID="report-date-to"
-          />
-          {error ? <Body testID="report-date-error">{error}</Body> : null}
-          <PrimaryButton label={t("report.applyCustom")} onPress={applyCustom} />
-        </View>
+        <DateRangeField
+          label={t("report.customPeriod")}
+          from={custom.from}
+          to={custom.to}
+          onChange={applyCustom}
+          // Reports cover what already happened, so the calendar stops at today.
+          max={todayIsoDay()}
+          // Choosing "Custom" goes straight to the calendar the first time.
+          initiallyOpen={!custom.from}
+          error={error}
+          testID="report-date-range"
+        />
       ) : null}
     </View>
   );
@@ -126,9 +120,9 @@ export function CurrencySelector({
   const { t } = useI18n();
   const unique = [...new Set(currencies)];
   if (unique.length <= 1) return null;
+  // One row of chips instead of a stack of radio rows: the choice stays visible but takes one line.
   return (
-    <SelectField
-      label={t("report.currency")}
+    <FilterChips
       options={[
         { value: "__all", label: t("report.allCurrencies") },
         ...unique.map((currency) => ({ value: currency, label: currency })),
@@ -140,20 +134,36 @@ export function CurrencySelector({
   );
 }
 
+/** The period the figures cover, as plain dates in the business's own timezone ("1 Nov – 30 Nov 2026"). */
 export function ReportMetaBlock({ meta }: { meta: ReportMeta }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   return (
     <View testID="report-meta">
-      {/* Exact reporting boundaries are technical detail — one tap away, not on the first screen. */}
-      <Disclosure label={t("common.moreDetails")} testID="report-meta-toggle">
-        <View>
-          <InfoRow label={t("report.timezone")} value={meta.timezone} />
-          <InfoRow label={t("report.fromInclusive")} value={meta.fromInclusive} />
-          <InfoRow label={t("report.toExclusive")} value={meta.toExclusive} />
-        </View>
-      </Disclosure>
+      <Body testID="report-period">
+        {t("report.showing", { period: formatReportPeriod(meta, locale) })}
+      </Body>
     </View>
   );
+}
+
+export function formatReportPeriod(meta: ReportMeta, locale: string): string {
+  const from = new Date(meta.fromInclusive);
+  // The end is exclusive (midnight after the last day), so step back a moment to name the last day.
+  const to = new Date(new Date(meta.toExclusive).getTime() - 1);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return "";
+  const tag = locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
+  const format = (date: Date) => {
+    try {
+      return new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeZone: meta.timezone }).format(
+        date,
+      );
+    } catch {
+      return new Intl.DateTimeFormat(tag, { dateStyle: "medium" }).format(date);
+    }
+  };
+  const first = format(from);
+  const last = format(to);
+  return first === last ? first : `${first} – ${last}`;
 }
 
 export function ReportAsyncState<T>({
@@ -259,3 +269,95 @@ export function PaginationControls({
     </View>
   );
 }
+
+/**
+ * One compact report line: the name, a single line of supporting facts, and the number that matters
+ * on the right (with a small caption under it). Replaces stacks of label/value rows so a long report
+ * scans like a list, not a document.
+ */
+export function ReportRow({
+  title,
+  meta,
+  value,
+  caption,
+  eyebrow,
+  tone = "neutral",
+  testID,
+}: {
+  title: string;
+  meta?: readonly (string | null | undefined | false)[];
+  value?: string;
+  caption?: string;
+  eyebrow?: string;
+  tone?: "neutral" | "positive" | "negative" | "muted";
+  testID?: string;
+}) {
+  const { styles, colors } = useReportRowStyles();
+  const facts = (meta ?? []).filter(Boolean).join(" · ");
+  const valueColor =
+    tone === "positive"
+      ? colors.success
+      : tone === "negative"
+        ? colors.danger
+        : tone === "muted"
+          ? colors.inkSubtle
+          : colors.ink;
+  return (
+    <View testID={testID} style={styles.row}>
+      <View style={styles.copy}>
+        {eyebrow ? (
+          <Text numberOfLines={1} style={styles.eyebrow}>
+            {eyebrow}
+          </Text>
+        ) : null}
+        <Text numberOfLines={2} style={styles.title}>
+          {title}
+        </Text>
+        {facts ? (
+          <Text numberOfLines={2} style={styles.meta}>
+            {facts}
+          </Text>
+        ) : null}
+      </View>
+      {value || caption ? (
+        <View style={styles.trailing}>
+          {value ? (
+            <Text numberOfLines={1} style={[styles.value, { color: valueColor }]}>
+              {value}
+            </Text>
+          ) : null}
+          {caption ? (
+            <Text numberOfLines={1} style={styles.caption}>
+              {caption}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const useReportRowStyles = createThemedStyles((colors) => {
+  const styles = StyleSheet.create({
+    row: {
+      minHeight: 56,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.md,
+      backgroundColor: colors.surfaceRaised,
+    },
+    copy: { flex: 1, minWidth: 0, gap: 2 },
+    eyebrow: { color: colors.accent, ...typography.micro, fontWeight: "800" },
+    title: { color: colors.ink, ...typography.bodySmall, fontWeight: "700" },
+    meta: { color: colors.inkSubtle, ...typography.caption },
+    trailing: { flexShrink: 0, maxWidth: "45%", alignItems: "flex-end", gap: 2 },
+    value: { ...typography.bodySmall, fontWeight: "800" },
+    caption: { color: colors.inkSubtle, ...typography.micro, fontWeight: "600" },
+  });
+  return { colors, styles };
+});

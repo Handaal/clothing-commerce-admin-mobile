@@ -1,14 +1,17 @@
 import type { CustomerDetailResponse } from "@shifted/clothing-commerce-sdk";
 import { useCallback } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { formatOrderDate } from "../orders/display";
 import { errorHeading, formatMoneyMinor, isRetryable } from "../products/display";
 import { useSession } from "../session/SessionProvider";
+import { contactActions } from "../ui/contact";
 import {
+  ActionDock,
   Badge,
-  Body,
+  ChannelBadge,
+  StatusBadge,
   Divider,
   EmptyState,
   FormSection,
@@ -23,8 +26,10 @@ import {
   Surface,
   Title,
 } from "../ui/components";
-import { channelLabel } from "../ui/status";
+import { typography } from "../ui/theme";
+import { useTheme } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
+import { CustomerBalance } from "./CustomerBalance";
 import { loadAllCustomerOrders, type CustomerOrderItem } from "./load";
 
 export interface CustomerDetailScreenProps {
@@ -42,9 +47,10 @@ export function CustomerDetailScreen({
   onBack,
   onOpenOrder,
 }: CustomerDetailScreenProps) {
-  const { getTenantClient } = useSession();
+  const { getTenantClient, state: session } = useSession();
   const client = getTenantClient(tenantId);
   const { t } = useI18n();
+  const storeName = session.phase === "ready" ? session.context.tenant.name : "";
   const load = useCallback(() => client.getCustomer(customerId), [client, customerId]);
   const { state, reload } = useAsync<CustomerDetailResponse>(load);
 
@@ -85,8 +91,23 @@ export function CustomerDetailScreen({
   }
 
   const customer = state.data;
+  const contact = contactActions(customer.phone, t);
   return (
-    <ScrollScreen>
+    <ScrollScreen
+      persistentAction={
+        contact.length > 0 ? (
+          <ActionDock
+            actions={contact.map((action, index) => ({
+              label: action.label,
+              icon: action.icon,
+              onPress: action.onPress,
+              testID: `customer-dock-${action.key}`,
+              emphasis: index === 0 ? "secondary" : "primary",
+            }))}
+          />
+        ) : undefined
+      }
+    >
       <PageHeader
         eyebrow={t("customers.eyebrow")}
         title={customer.name}
@@ -106,6 +127,13 @@ export function CustomerDetailScreen({
           ) : null}
         </View>
       </Surface>
+
+      <CustomerBalance
+        client={client}
+        customer={customer}
+        storeName={storeName}
+        onChanged={reload}
+      />
 
       <FormSection title={t("customerDetail.profileSection")} icon="card-account-details-outline">
         <InfoRow label={t("customers.phone")} value={customer.phone} />
@@ -137,6 +165,7 @@ function CustomerOrders({
   const { getTenantClient } = useSession();
   const client = getTenantClient(tenantId);
   const { t } = useI18n();
+  const { colors } = useTheme();
   const load = useCallback(() => loadAllCustomerOrders(client, customerId), [client, customerId]);
   const { state, reload } = useAsync<CustomerOrderItem[]>(load);
 
@@ -170,16 +199,29 @@ function CustomerOrders({
           {state.data.map((order) => {
             const content = (
               <>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+                {/* One glanceable line per order: number and total, then channel · status · date. */}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    alignItems: "baseline",
+                    gap: 8,
+                  }}
+                >
                   <Title>{order.orderNumber}</Title>
-                  <Badge label={channelLabel(order.channel, t).toUpperCase()} tone="brand" />
+                  <Text style={{ color: colors.ink, ...typography.label, fontWeight: "800" }}>
+                    {formatMoneyMinor(order.totalMinor, order.currency)}
+                  </Text>
                 </View>
-                <InfoRow
-                  label={t("customerDetail.orderTotal")}
-                  value={formatMoneyMinor(order.totalMinor, order.currency)}
-                />
-                <InfoRow label={t("customerDetail.orderStatus")} value={order.status} />
-                <Body>{formatOrderDate(order.placedAt)}</Body>
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}
+                >
+                  <ChannelBadge channel={order.channel} />
+                  <StatusBadge status={order.status} />
+                  <Text style={{ color: colors.inkMuted, ...typography.caption }}>
+                    {formatOrderDate(order.placedAt)}
+                  </Text>
+                </View>
               </>
             );
             return onOpenOrder ? (

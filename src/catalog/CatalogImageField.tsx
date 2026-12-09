@@ -15,9 +15,10 @@ import { createThemedStyles } from "../ui/useTheme";
 import {
   MediaStorageUnavailableError,
   MediaUploadFailedError,
-  webImagePicker,
+  UnsupportedImageError,
   type ImagePicker,
 } from "./media";
+import { deviceImagePicker } from "./device-image-picker";
 
 export type CatalogImageClient = Pick<TenantCommerceClient, "createCatalogImageIntent">;
 
@@ -33,7 +34,7 @@ export function CatalogImageField({
   hint,
   image,
   onSave,
-  imagePicker = webImagePicker,
+  imagePicker = deviceImagePicker,
   fetchImpl = globalThis.fetch,
   testID,
 }: {
@@ -71,9 +72,11 @@ export function CatalogImageField({
 
   async function pick() {
     let picked;
+    setError(null);
     try {
       picked = await imagePicker();
-    } catch {
+    } catch (error) {
+      if (error instanceof UnsupportedImageError) setError(t("pm.unsupportedImage"));
       picked = null;
     }
     if (!picked) return;

@@ -7,7 +7,6 @@ import { errorHeading, isRetryable } from "../products/display";
 import { useSession } from "../session/SessionProvider";
 import { AppIcon } from "../ui/Icon";
 import {
-  Badge,
   EmptyState,
   MetricCard,
   Notice,
@@ -19,6 +18,7 @@ import {
   SkeletonRows,
   Surface,
   TextButton,
+  StatusBadge,
 } from "../ui/components";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
@@ -84,7 +84,9 @@ function CollectionsListContent({
   const client = getTenantClient(tenantId);
   const { t } = useI18n();
   const load = useCallback(() => client.listCollections(), [client]);
-  const { state, reload, refresh, refreshing } = useAsync<CollectionListResponse>(load);
+  const { state, reload, refresh, refreshing } = useAsync<CollectionListResponse>(load, {
+    live: true,
+  });
 
   const items = state.status === "success" ? state.data.collections : [];
   const publishedCount = items.filter((collection) => collection.status === "active").length;
@@ -169,7 +171,10 @@ function CollectionsListContent({
                     {t("collections.productCount", { count: collection.productCount })}
                   </Text>
                 </View>
-                <Badge label={collection.status} testID={`collection-status-${collection.id}`} />
+                <StatusBadge
+                  status={collection.status}
+                  testID={`collection-status-${collection.id}`}
+                />
               </View>
             </PressableRow>
           ))}

@@ -1,4 +1,6 @@
 import type {
+  CashShiftReportResponse,
+  DailySalesReportResponse,
   InventoryReportItem,
   ProductReportItem,
   ReportPeriod,
@@ -8,6 +10,8 @@ import type {
   TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
 
+import { t } from "../i18n";
+import { formatDate } from "../i18n/format-date";
 import { reportPeriodQuery } from "./date-range";
 import type {
   CurrencySalesGroup,
@@ -20,6 +24,7 @@ import type {
   ProductRankingRow,
   ProductReportView,
   ProductSalesReport,
+  ProfitabilityReport,
   PromotionsReport,
   ReportExportDocument,
   ReportExportRequest,
@@ -50,6 +55,11 @@ export interface ReportingAdapter {
   getReturns(query: PagedReportQuery, ranking: "product" | "variant"): Promise<ReturnsReport>;
   getPromotions(query: ReportQuery): Promise<PromotionsReport>;
   getSuppliers(query: PagedReportQuery): Promise<SuppliersReport>;
+  getProfitability(query: { cursor?: string }): Promise<ProfitabilityReport>;
+  /** SDK 0.59: one row per day of the period (every day present). */
+  getDailySales(query: ReportQuery): Promise<DailySalesReportResponse>;
+  /** SDK 0.69: every till shift started in the period, with expected vs counted cash. */
+  getCashShifts(query: ReportQuery): Promise<CashShiftReportResponse>;
   exportReport(query: ReportExportRequest): Promise<ReportExportDocument>;
 }
 
@@ -59,24 +69,35 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
   const adapter: ReportingAdapter = {
     async getDashboard(query) {
       const period = reportPeriodQuery(query.range);
-      const [summary, trend, channels, brands, products, noSales] = await Promise.all([
-        client.getReportSummary(period),
-        client.getSalesReport({ ...period, view: "trend", bucket: "day" }),
-        client.getSalesReport({ ...period, view: "channel" }),
-        client.getSalesReport({ ...period, view: "brand" }),
-        client.getProductsReport({
-          ...period,
-          level: "product",
-          view: "sales",
-          limit: DASHBOARD_SIZE,
-        }),
-        client.getProductsReport({
-          ...period,
-          level: "variant",
-          view: "no_sales_with_current_stock",
-          limit: DASHBOARD_SIZE,
-        }),
-      ]);
+      // The overview and payroll are extras: the dashboard still loads if either is unavailable.
+      const insightsRequest = Promise.resolve()
+        .then(() => client.getInsightsReport(period))
+        .catch(() => null);
+      const payrollRequest = Promise.resolve()
+        .then(() => client.getPayrollReport({ from: period.startDate, to: period.endDate }))
+        .catch(() => null);
+      const [summary, trend, channels, brands, products, noSales, insights, payroll] =
+        await Promise.all([
+          client.getReportSummary(period),
+          client.getSalesReport({ ...period, view: "trend", bucket: "day" }),
+          client.getSalesReport({ ...period, view: "channel" }),
+          client.getSalesReport({ ...period, view: "brand" }),
+          client.getProductsReport({
+            ...period,
+            level: "product",
+            view: "sales",
+            limit: DASHBOARD_SIZE,
+          }),
+          client.getProductsReport({
+            ...period,
+            // Product level: the same unit Home's "N stocked products" names and the Products report opens on.
+            level: "product",
+            view: "no_sales_with_current_stock",
+            limit: DASHBOARD_SIZE,
+          }),
+          insightsRequest,
+          payrollRequest,
+        ]);
 
       const currencies = new Set<string>();
       for (const row of summary.salesByCurrency) currencies.add(row.currency);
@@ -88,6 +109,8 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
 
       return {
         meta: mapMeta(summary.period),
+        insights,
+        payrollNetMinor: payroll ? payroll.totals.netPayMinor : null,
         currencies: [...currencies].sort().map((currency) => {
           const sales = summary.salesByCurrency.find((row) => row.currency === currency);
           const returns = summary.returns.byCurrency.find((row) => row.currency === currency);
@@ -128,6 +151,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
         },
         topProducts: products.items.map(mapProduct),
         noSalesWithCurrentStock: noSales.items.map(mapProduct),
+        noSalesHasMore: noSales.pageInfo.nextCursor !== null,
       };
     },
 
@@ -266,6 +290,37 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
       };
     },
 
+    async getDailySales(query) {
+      return client.getDailySalesReport(reportPeriodQuery(query.range));
+    },
+
+    async getCashShifts(query) {
+      return client.getCashShiftReport(reportPeriodQuery(query.range));
+    },
+
+    async getProfitability(query) {
+      const response = await client.getProfitabilityReport({
+        limit: PAGE_SIZE,
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+      });
+      return {
+        items: {
+          items: response.items.map((row) => ({
+            id: `${row.variantId}:${row.currency}`,
+            productName: row.productName,
+            variantName: row.variantName,
+            sku: row.sku,
+            currency: row.currency,
+            sellingPriceMinor: row.sellingPriceMinor,
+            unitCostMinor: row.unitCostMinor,
+            profitMinor: row.profitMinor,
+            marginBasisPoints: row.marginBasisPoints,
+          })),
+          nextCursor: response.pageInfo.nextCursor,
+        },
+      };
+    },
+
     async exportReport(query) {
       const period = reportPeriodQuery(query.range);
       return client.exportReport({
@@ -292,7 +347,7 @@ function mapTrend(items: SalesReportItem[]): TrendPoint[] {
     row.bucketStart
       ? [
           {
-            label: row.bucketStart,
+            label: formatDate(row.bucketStart),
             fromInclusive: row.bucketStart,
             netMinor: row.netSalesMinor,
             orders: row.orderCount,
@@ -315,23 +370,28 @@ function mapBreakdown(
   switch (view) {
     case "channel":
       id = row.channel ?? "unattributed-channel";
-      label = row.channel === "pos" ? "POS" : row.channel === "online" ? "Online" : "Unattributed";
+      label =
+        row.channel === "pos"
+          ? t("report.channel.pos")
+          : row.channel === "online"
+            ? t("report.channel.online")
+            : t("report.notRecorded");
       break;
     case "brand":
       id = row.brandId ?? "unattributed-brand";
-      label = row.brandName ?? "Unattributed Brand";
+      label = row.brandName ?? t("report.notRecorded");
       break;
     case "pos_branch":
       id = row.branchId ?? "unattributed-pos-branch";
-      label = row.branchName ?? "Unattributed POS branch";
+      label = row.branchName ?? t("report.notRecorded");
       break;
     case "pos_register":
       id = row.registerId ?? "unattributed-pos-register";
-      label = row.registerName ?? "Unattributed POS register";
+      label = row.registerName ?? t("report.notRecorded");
       break;
     case "pos_operator":
       id = row.membershipId ?? "unattributed-pos-operator";
-      label = row.operatorName ?? "Unattributed POS operator";
+      label = row.operatorName ?? t("report.notRecorded");
       break;
   }
   return {
@@ -341,6 +401,7 @@ function mapBreakdown(
     discountMinor: row.discountsMinor,
     netMinor: row.netSalesMinor,
     orders: row.orderCount,
+    ...(row.itemsSold !== undefined ? { itemsSold: row.itemsSold } : {}),
   };
 }
 

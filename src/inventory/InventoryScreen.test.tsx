@@ -19,12 +19,14 @@ import {
 } from "../test-support/fixtures";
 import { installWebLocks, removeWebLocks } from "../test-support/web-locks";
 import { createMemoryTenantStorage } from "../tenant/storage";
-import { InventoryScreen } from "./InventoryScreen";
+import { InventoryScreen, type StockView } from "./InventoryScreen";
 
 const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
   listInventory: vi.fn(),
+  listProducts: vi.fn(),
+  setProductStatus: vi.fn(),
   listSuppliers: vi.fn(),
   receiveInventory: vi.fn(),
   adjustInventory: vi.fn(),
@@ -32,18 +34,14 @@ const mocks = vi.hoisted(() => ({
   randomUUID: vi.fn(),
   withTenant: vi.fn(),
   onReceiveNew: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-// Reproduce the real Clerk shape (new getToken identity per render); always signed in for these tests.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+// Always signed in for these tests.
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -58,6 +56,8 @@ vi.mock("../commerce/client", () => ({
         tenantId,
         getContext: mocks.getContext,
         listInventory: mocks.listInventory,
+        listProducts: mocks.listProducts,
+        setProductStatus: mocks.setProductStatus,
         listSuppliers: mocks.listSuppliers,
         receiveInventory: mocks.receiveInventory,
         adjustInventory: mocks.adjustInventory,
@@ -103,7 +103,7 @@ const READABLE_INVENTORY = {
 
 // Renders the real SessionProvider and mounts the screen with the resolved tenant/context once
 // bootstrap completes — the same data path the route wrapper uses in production.
-function Harness() {
+function Harness({ initialStockView }: { initialStockView?: StockView }) {
   const { state } = useSession();
   if (state.phase !== "ready") return <span data-testid="phase">{state.phase}</span>;
   return (
@@ -112,14 +112,15 @@ function Harness() {
       context={state.context}
       onBack={() => {}}
       onReceiveNew={mocks.onReceiveNew}
+      initialStockView={initialStockView}
     />
   );
 }
 
-function renderInventory() {
+function renderInventory(initialStockView?: StockView) {
   return render(
     <SessionProvider storage={createMemoryTenantStorage()}>
-      <Harness />
+      <Harness initialStockView={initialStockView} />
     </SessionProvider>,
   );
 }
@@ -135,6 +136,11 @@ beforeEach(() => {
     pageInfo: { nextCursor: null, hasMore: false },
   });
   mocks.randomUUID.mockReset().mockReturnValueOnce("K1").mockReturnValueOnce("K2");
+  // Default: no product statuses known (every item is treated as live).
+  mocks.listProducts.mockResolvedValue({
+    items: [],
+    pageInfo: { nextCursor: null, hasMore: false },
+  });
 });
 
 afterEach(() => {
@@ -475,5 +481,129 @@ describe("InventoryScreen", () => {
     await screen.findByText(/do not have read access to inventory/);
     expect(screen.queryByTestId("stock-receive-new")).toBeNull();
     expect(screen.queryByTestId("stock-sheet")).toBeNull();
+  });
+});
+
+describe("InventoryScreen archived products", () => {
+  const SHIRT = "aaaaaaaa-0000-4000-8000-000000000001";
+  const COAT = "aaaaaaaa-0000-4000-8000-000000000002";
+  const v = (n: number) => `bbbbbbbb-0000-4000-8000-00000000000${n}`;
+  const rowsInOrder = () =>
+    screen
+      .getAllByTestId(/^inventory-row-/)
+      .map((el) => el.getAttribute("data-testid")!.split(":")[1]);
+
+  function setup(statuses: Record<string, "active" | "archived">) {
+    mocks.listInventory.mockResolvedValue(
+      inventoryList([
+        inventoryItem({
+          productId: COAT,
+          variantId: v(1),
+          productName: "Coat",
+          sku: "CO-M",
+          onHand: 2,
+        }),
+        inventoryItem({
+          productId: SHIRT,
+          variantId: v(2),
+          productName: "Shirt",
+          sku: "SH-S",
+          onHand: 5,
+        }),
+        inventoryItem({
+          productId: SHIRT,
+          variantId: v(3),
+          productName: "Shirt",
+          sku: "SH-M",
+          onHand: 6,
+        }),
+        inventoryItem({
+          productId: SHIRT,
+          variantId: v(4),
+          productName: "Shirt",
+          sku: "SH-L",
+          onHand: 7,
+        }),
+      ]),
+    );
+    mocks.listProducts.mockResolvedValue({
+      items: Object.entries(statuses).map(([id, status]) => ({ id, name: id, status })),
+      pageInfo: { nextCursor: null, hasMore: false },
+    });
+  }
+
+  it("counts items apart from SKUs and sinks archived products out of the totals", async () => {
+    setup({ [SHIRT]: "active", [COAT]: "archived" });
+    renderInventory();
+
+    expect(
+      await screen.findByTestId(`inventory-archived-${INVENTORY_LOCATION_A}:${v(1)}`),
+    ).toBeTruthy();
+    // 1 live product (Shirt) in 3 sizes = 3 SKUs, 18 pieces; the archived coat is noted, not counted.
+    const summary = screen.getByTestId("inventory-summary").textContent ?? "";
+    expect(summary).toContain("1Items");
+    expect(summary).toContain("3SKUs");
+    expect(summary).toContain("18Pieces");
+    expect(screen.getByTestId("inventory-archived-note")).toBeTruthy();
+    expect(rowsInOrder()).toEqual([v(2), v(3), v(4), v(1)]);
+  });
+
+  it("archives the whole product from a stock row and reactivates an archived one", async () => {
+    setup({ [SHIRT]: "active", [COAT]: "archived" });
+    mocks.setProductStatus.mockResolvedValue({
+      productId: SHIRT,
+      status: "archived",
+      storefrontStatus: "unpublished",
+    });
+    renderInventory();
+
+    fireEvent.click(await screen.findByTestId(`inventory-row-${INVENTORY_LOCATION_A}:${v(2)}`));
+    fireEvent.click(await screen.findByTestId("stock-action-archive"));
+    fireEvent.click(screen.getByTestId("stock-status-submit"));
+    await waitFor(() =>
+      expect(mocks.setProductStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: SHIRT,
+          status: "archived",
+          idempotencyKey: expect.any(String),
+        }),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByTestId("stock-sheet")).toBeNull());
+
+    // An archived product's sheet offers only Reactivate (no stock changes).
+    fireEvent.click(await screen.findByTestId(`inventory-row-${INVENTORY_LOCATION_A}:${v(1)}`));
+    expect(await screen.findByTestId("stock-action-reactivate")).toBeTruthy();
+    expect(screen.queryByTestId("stock-action-restock")).toBeNull();
+    expect(screen.queryByTestId("stock-action-edit")).toBeNull();
+    fireEvent.click(screen.getByTestId("stock-action-reactivate"));
+    fireEvent.click(screen.getByTestId("stock-status-submit"));
+    await waitFor(() =>
+      expect(mocks.setProductStatus).toHaveBeenCalledWith(
+        expect.objectContaining({ productId: COAT, status: "active" }),
+      ),
+    );
+  });
+
+  it("opens on the Home Running-low rows: live items at or under the level, emptiest first", async () => {
+    mocks.listInventory.mockResolvedValue(
+      inventoryList([
+        inventoryItem({ variantId: "v-plenty", productName: "Plenty Tee", onHand: 40 }),
+        inventoryItem({ variantId: "v-three", productName: "Three Left", onHand: 3 }),
+        inventoryItem({ variantId: "v-zero", productName: "Sold Out", onHand: 0 }),
+      ]),
+    );
+    renderInventory("low");
+    await screen.findByText("Sold Out");
+    const rows = screen
+      .getAllByTestId(/^inventory-row-/)
+      .map((row) => row.getAttribute("data-testid"));
+    expect(rows).toEqual([
+      `inventory-row-${INVENTORY_LOCATION_A}:v-zero`,
+      `inventory-row-${INVENTORY_LOCATION_A}:v-three`,
+    ]);
+    expect(screen.getByTestId("stock-view-low-count").textContent).toBe("2");
+    fireEvent.click(screen.getByTestId("stock-view-all"));
+    expect(await screen.findByText("Plenty Tee")).toBeTruthy();
   });
 });

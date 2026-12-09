@@ -30,6 +30,8 @@ function contentIssueMessage(issue: FormIssue): string {
       return "Use a page on your site such as /catalog, or a full https:// link.";
     case "link_required":
       return "Add where the button should go.";
+    case "required":
+      return "The full-screen layout needs a picture. Choose one, or switch back to text + product.";
     default:
       return "Check this field.";
   }

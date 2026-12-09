@@ -116,6 +116,7 @@ export function CreateCollectionScreen({
           eyebrow={t("collections.eyebrow")}
           title={t("createCollection.createdTitle")}
           icon="check-circle-outline"
+          onBack={onBack}
         />
         <EmptyState
           icon="check-circle-outline"
@@ -129,7 +130,6 @@ export function CreateCollectionScreen({
             icon="arrow-right"
             onPress={() => onCreated(created.collectionId)}
           />
-          <TextButton label={t("common.back")} icon="arrow-left" onPress={onBack} />
         </Surface>
       </ScrollScreen>
     );

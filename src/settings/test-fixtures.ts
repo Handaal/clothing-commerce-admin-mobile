@@ -1,3 +1,4 @@
+import { ReceiptDesignSchema } from "@shifted/clothing-commerce-sdk";
 import type { SettingsAdapter } from "./adapter";
 import type {
   BrandSettings,
@@ -135,19 +136,14 @@ export const commerce: CommerceSettings = {
   },
 };
 export const receipt: ReceiptSettings = {
-  businessDisplayName: business.displayName,
-  legalName: business.legalName,
+  design: ReceiptDesignSchema.parse({}),
   taxIdentifier: business.taxIdentifier,
+  businessName: business.displayName,
   branchId: branch.id,
-  branchAddressLine1: branch.addressLine1,
-  branchAddressLine2: branch.addressLine2,
-  branchCity: branch.city,
-  branchRegion: branch.region,
-  branchPostalCode: branch.postalCode,
-  branchCountryCode: branch.countryCode,
-  branchContactEmail: branch.contactEmail,
-  branchContactPhone: branch.contactPhone,
-  footer: branch.receiptFooter,
+  branchName: branch.displayName,
+  addressLines: [branch.addressLine1],
+  phone: branch.contactPhone,
+  branchFooter: branch.receiptFooter,
 };
 
 export function fakeSettingsAdapter(overrides: Partial<SettingsAdapter> = {}): SettingsAdapter {
@@ -193,7 +189,7 @@ export function fakeSettingsAdapter(overrides: Partial<SettingsAdapter> = {}): S
     getCommerce: async () => commerce,
     updateCommerce: async (value) => value,
     getReceipt: async () => receipt,
-    updateReceipt: async (value) => value,
+    updateReceipt: async (draft) => ({ ...receipt, ...draft }),
     listBrandOptions: async () => [{ id: brand.id, label: brand.displayName }],
     listBranchOptions: async () => [{ id: branch.id, label: branch.displayName }],
     listWarehouseOptions: async () => [{ id: warehouse.id, label: warehouse.displayName }],

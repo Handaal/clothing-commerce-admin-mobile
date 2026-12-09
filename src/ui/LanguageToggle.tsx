@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { LOCALE_LABELS, LOCALES, useI18n } from "../i18n";
+import { translate } from "../i18n/translate";
 import { FormSection } from "./components";
 import { radius, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
@@ -34,7 +35,8 @@ export function LanguageToggle() {
               onPress={() => {
                 if (code === locale) return;
                 setLocale(code);
-                toast.success(t("language.changed"));
+                // Confirm in the language just chosen, not the one being left.
+                toast.success(translate(code, "language.changed"));
               }}
               style={({ pressed }) => [
                 styles.segment,

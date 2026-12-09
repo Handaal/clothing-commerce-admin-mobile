@@ -1,3 +1,4 @@
+import type { ReportInsightsResponse } from "@shifted/clothing-commerce-sdk";
 import type { ReportingAdapter } from "./adapter";
 import type {
   CurrencySalesGroup,
@@ -8,6 +9,7 @@ import type {
   ReportMeta,
   ReturnsReport,
   SalesReport,
+  ProfitabilityReport,
   SuppliersReport,
 } from "./model";
 
@@ -44,7 +46,7 @@ export function currencySales(currency = "USD"): CurrencySalesGroup {
     },
     trend: [
       {
-        label: "2026-09-01T00:00:00+03:00",
+        label: "1 Sept 2026",
         fromInclusive: "2026-09-01T00:00:00+03:00",
         netMinor: 10_000,
         orders: 4,
@@ -61,6 +63,8 @@ export function currencySales(currency = "USD"): CurrencySalesGroup {
 export function dashboardReport(): DashboardReport {
   return {
     meta: REPORT_META,
+    insights: null,
+    payrollNetMinor: null,
     currencies: [currencySales("USD"), currencySales("EUR")],
     stock: { totalOnHand: 73, variantCount: 3, locationCount: 2, asOf: "2026-09-08T10:00:00Z" },
     topProducts: [
@@ -86,6 +90,7 @@ export function dashboardReport(): DashboardReport {
     noSalesWithCurrentStock: [
       { id: "v1", productName: "Linen Shirt", variantId: "v1", sku: "LS-M", currentOnHand: 9 },
     ],
+    noSalesHasMore: false,
   };
 }
 
@@ -200,6 +205,42 @@ export function fakeReportingAdapter(overrides: Partial<ReportingAdapter> = {}):
         },
       ],
     }),
+    getDailySales: async () => ({
+      period: {
+        startDate: "2026-09-20",
+        endDate: "2026-09-20",
+        timezone: "UTC",
+        startAt: "2026-09-20T00:00:00.000Z",
+        endAt: "2026-09-21T00:00:00.000Z",
+      } as never,
+      days: [],
+    }),
+    getCashShifts: async () => ({
+      period: {
+        timezone: "UTC",
+        fromInclusive: "2026-09-20T00:00:00.000Z",
+        toExclusive: "2026-09-21T00:00:00.000Z",
+      },
+      shifts: [],
+    }),
+    getProfitability: async (): Promise<ProfitabilityReport> => ({
+      items: {
+        items: [
+          {
+            id: "v1:USD",
+            productName: "Linen Shirt",
+            variantName: "M",
+            sku: "LS-M",
+            currency: "USD",
+            sellingPriceMinor: 5000,
+            unitCostMinor: 3000,
+            profitMinor: 2000,
+            marginBasisPoints: 4000,
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
     getSuppliers: async (): Promise<SuppliersReport> => ({
       meta: REPORT_META,
       suppliers: {
@@ -221,5 +262,90 @@ export function fakeReportingAdapter(overrides: Partial<ReportingAdapter> = {}):
       filename: `${request.dataset}.csv`,
     }),
     ...overrides,
+  };
+}
+
+export function insightsReport(): ReportInsightsResponse {
+  return {
+    period: {
+      timezone: "Africa/Cairo",
+      fromInclusive: "2026-08-31T21:00:00.000Z",
+      toExclusive: "2026-09-30T21:00:00.000Z",
+    },
+    sales: [
+      {
+        currency: "EGP",
+        orderCount: 4,
+        netSalesMinor: 100_000,
+        deliveryFeesMinor: 5_000,
+        unitsSold: 9,
+        costOfGoodsMinor: 40_000,
+        estimatedGrossProfitMinor: 50_000,
+        netSalesWithCostMinor: 90_000,
+        unitsWithoutCost: 1,
+        netSalesWithoutCostMinor: 10_000,
+      },
+    ],
+    paymentMethods: [
+      { currency: "EGP", method: "cash", amountMinor: 70_000, paymentCount: 3 },
+      { currency: "EGP", method: "cash_on_delivery", amountMinor: 30_000, paymentCount: 1 },
+    ],
+    byHour: [{ hour: 18, currency: "EGP", orderCount: 3, netSalesMinor: 80_000 }],
+    byWeekday: [{ weekday: 5, currency: "EGP", orderCount: 4, netSalesMinor: 100_000 }],
+    categories: [
+      {
+        categoryId: null,
+        categoryName: null,
+        currency: "EGP",
+        unitsSold: 9,
+        netSalesMinor: 100_000,
+        orderCount: 4,
+      },
+    ],
+    customers: {
+      identifiedCustomers: 2,
+      newCustomers: 1,
+      returningCustomers: 1,
+      identifiedOrders: 3,
+      walkInOrders: 1,
+    },
+    topCustomers: [
+      {
+        customerId: "11111111-1111-4111-8111-111111111111",
+        customerName: "Mona Adel",
+        customerPhone: "+201000000001",
+        currency: "EGP",
+        orderCount: 2,
+        netSalesMinor: 60_000,
+      },
+    ],
+    online: { ordersPlaced: 2, awaitingShipment: 1, shipped: 1, cashCollected: 0, cancelled: 0 },
+    onlineMoney: [{ currency: "EGP", codAwaitingCollectionMinor: 30_000, orderCount: 1 }],
+    cancellations: [],
+    stock: {
+      itemsInStock: 10,
+      outOfStockItems: 2,
+      runningLowItems: 1,
+      lowStockThreshold: 3,
+      unitsOnHand: 120,
+    },
+    stockValue: [
+      { currency: "EGP", retailValueMinor: 900_000, costValueMinor: 400_000, unitsWithoutCost: 0 },
+    ],
+    balances: {
+      currency: "EGP",
+      customersOweMinor: 0,
+      customersWithBalance: 0,
+      suppliersOwedMinor: 1_000,
+      suppliersWithBalance: 1,
+      supplierPurchasesMinor: 5_000,
+      supplierPurchaseCount: 1,
+      supplierPaymentsMinor: 4_000,
+      customerPaymentsMinor: 0,
+    },
+    customerPaymentMethods: [
+      { currency: "EGP", method: "cash", amountMinor: 30000, paymentCount: 2 },
+    ],
+    inventoryAsOf: "2026-09-30T10:00:00.000Z",
   };
 }

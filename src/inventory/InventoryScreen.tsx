@@ -29,7 +29,14 @@ import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
 import { quarantineLegacyV1 } from "./journal/durable-store";
 import { InventoryRecoveryPanel } from "./journal/InventoryRecoveryPanel";
-import { loadAllInventory, type InventoryItem } from "./load";
+import {
+  DEFAULT_LOW_STOCK_THRESHOLD,
+  loadAllInventoryWithThreshold,
+  loadProductStatuses,
+  type InventoryItem,
+  type InventoryWithThreshold,
+  type ProductStatus,
+} from "./load";
 import { StockItemSheet } from "./StockItemSheet";
 import { useInventoryJournal } from "./useInventoryJournal";
 
@@ -41,11 +48,19 @@ export interface InventoryScreenProps {
   onReceiveNew?: () => void;
   /** Open the Website / POS stock split (ADR-042). */
   onOpenSplit?: () => void;
+  /** "low" opens on the running-low rows (the Home "Running low" tile). Defaults to all stock. */
+  initialStockView?: StockView;
 }
 
 const ALL_LOCATIONS = "all";
-/** At or below this many pieces an item is flagged as running low. */
-const LOW_STOCK = 5;
+
+/** "low": live rows at or under the business's running-low level, emptiest first. */
+export type StockView = "all" | "low";
+
+export function stockViewFromParam(value: string | string[] | undefined): StockView {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw === "low" ? "low" : "all";
+}
 
 /**
  * Stock — the POS inventory desk on mobile. "Receive new stock" adds a brand-new item with its sizes and
@@ -56,6 +71,7 @@ export function InventoryScreen({
   context,
   onReceiveNew,
   onOpenSplit,
+  initialStockView,
 }: InventoryScreenProps) {
   const { t } = useI18n();
   if (!context.access.inventory.canRead) {
@@ -76,6 +92,7 @@ export function InventoryScreen({
       context={context}
       onReceiveNew={onReceiveNew}
       onOpenSplit={onOpenSplit}
+      initialStockView={initialStockView}
     />
   );
 }
@@ -85,14 +102,44 @@ function StockContent({
   context,
   onReceiveNew,
   onOpenSplit,
+  initialStockView = "all",
 }: Omit<InventoryScreenProps, "onBack">) {
   const { styles, colors } = useStyles();
   const { getTenantClient } = useSession();
   const client = getTenantClient(tenantId);
   const { t } = useI18n();
   const { journal, detectLegacy } = useInventoryJournal(tenantId, context);
-  const load = useCallback(() => loadAllInventory(client), [client]);
-  const { state, reload, refresh, refreshing } = useAsync<InventoryItem[]>(load);
+  // The business's own running-low level (set in the POS), the same one Home uses.
+  const load = useCallback(() => loadAllInventoryWithThreshold(client), [client]);
+  const { state, reload, refresh, refreshing } = useAsync<InventoryWithThreshold>(load, {
+    live: true,
+  });
+  const LOW_STOCK =
+    state.status === "success" ? state.data.lowStockThreshold : DEFAULT_LOW_STOCK_THRESHOLD;
+  // Product statuses (to mark archived products). Best effort: without catalog access, or if the read
+  // fails, every item is treated as live, exactly as before.
+  const canReadCatalog = context.access.catalog.canRead;
+  const loadStatuses = useCallback(
+    () =>
+      canReadCatalog
+        ? loadProductStatuses(client).catch(() => new Map<string, ProductStatus>())
+        : Promise.resolve(new Map<string, ProductStatus>()),
+    [canReadCatalog, client],
+  );
+  const statuses = useAsync<Map<string, ProductStatus>>(loadStatuses);
+  const statusOf = useCallback(
+    (item: InventoryItem): ProductStatus | undefined =>
+      statuses.state.status === "success" ? statuses.state.data.get(item.productId) : undefined,
+    [statuses.state],
+  );
+  const isArchived = useCallback(
+    (item: InventoryItem) => statusOf(item) === "archived",
+    [statusOf],
+  );
+  const reloadAll = useCallback(() => {
+    reload();
+    statuses.reload();
+  }, [reload, statuses]);
 
   const supplierAdapter = useMemo(
     () => (context.access.suppliers?.canRead ? resolveSupplierAdapter(client) : null),
@@ -136,30 +183,44 @@ function StockContent({
   const [conflictNotice, setConflictNotice] = useState(false);
   const [search, setSearch] = useState("");
   const [location, setLocation] = useState<string>(ALL_LOCATIONS);
+  const [stockView, setStockView] = useState<StockView>(initialStockView);
 
   const onConflict = useCallback(() => {
     setSelected(null);
     setConflictNotice(true);
-    reload();
-  }, [reload]);
+    reloadAll();
+  }, [reloadAll]);
 
-  const items = useMemo(() => (state.status === "success" ? state.data : []), [state]);
+  const items = useMemo(() => (state.status === "success" ? state.data.items : []), [state]);
   const locationsWithStock = useMemo(
     () => [...new Set(items.map((i) => i.inventoryLocationId))],
     [items],
   );
   const visibleItems = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return items.filter((item) => {
+    const matching = items.filter((item) => {
       if (location !== ALL_LOCATIONS && item.inventoryLocationId !== location) return false;
       if (!term) return true;
       return [item.productName, item.sku, locationName(item.inventoryLocationId)].some((v) =>
         v.toLowerCase().includes(term),
       );
     });
-  }, [items, location, locationName, search]);
-  const units = visibleItems.reduce((sum, item) => sum + item.onHand, 0);
-  const lowCount = visibleItems.filter((item) => item.onHand <= LOW_STOCK).length;
+    // Archived products sit at the bottom (each group keeps the server's order).
+    return [...matching.filter((i) => !isArchived(i)), ...matching.filter(isArchived)];
+  }, [isArchived, items, location, locationName, search]);
+  // Archived counts as deleted: every total covers live products only.
+  const liveItems = visibleItems.filter((item) => !isArchived(item));
+  // The same rows the Home "Running low" tile counts: live, at or under the level, emptiest first.
+  const lowItems = liveItems
+    .filter((item) => item.onHand <= LOW_STOCK)
+    .sort((left, right) => left.onHand - right.onHand);
+  const listedItems = stockView === "low" ? lowItems : visibleItems;
+  // One item = one product however many sizes/colours it has; each size/colour is a SKU (one row).
+  const productCount = new Set(liveItems.map((item) => item.productId)).size;
+  const skuCount = new Set(liveItems.map((item) => item.variantId)).size;
+  const archivedCount = new Set(visibleItems.filter(isArchived).map((item) => item.productId)).size;
+  const units = liveItems.reduce((sum, item) => sum + item.onHand, 0);
+  const lowCount = liveItems.filter((item) => item.onHand <= LOW_STOCK).length;
 
   const canReceiveNew =
     !!onReceiveNew && context.access.inventory.write.canReceive && context.access.catalog.canRead;
@@ -206,7 +267,7 @@ function StockContent({
         <InventoryRecoveryPanel
           journal={journal}
           client={client}
-          items={state.data}
+          items={state.data.items}
           locations={context.access.inventory.locations}
           onResolved={reload}
           detectLegacy={detectLegacy}
@@ -258,6 +319,20 @@ function StockContent({
               ]}
             />
           ) : null}
+          <FilterChips<StockView>
+            testIDPrefix="stock-view"
+            selected={stockView}
+            onSelect={setStockView}
+            options={[
+              { value: "all", label: t("stock.viewAll"), icon: "format-list-bulleted" },
+              {
+                value: "low",
+                label: t("stock.viewLow"),
+                icon: "alert-circle-outline",
+                count: lowCount,
+              },
+            ]}
+          />
           <SearchField
             value={search}
             onChangeText={setSearch}
@@ -267,7 +342,8 @@ function StockContent({
           <SummaryStrip
             testID="inventory-summary"
             items={[
-              { label: t("stock.items"), value: String(visibleItems.length), icon: "hanger" },
+              { label: t("stock.items"), value: String(productCount), icon: "hanger" },
+              { label: t("stock.skus"), value: String(skuCount), icon: "barcode", tone: "neutral" },
               {
                 label: t("stock.units"),
                 value: String(units),
@@ -277,8 +353,32 @@ function StockContent({
               { label: t("stock.low"), value: String(lowCount), icon: "alert-circle-outline" },
             ]}
           />
+          {stockView === "low" ? (
+            <Text style={styles.archivedNote} testID="inventory-low-note">
+              {t("stock.lowNote", { count: LOW_STOCK })}
+            </Text>
+          ) : null}
+          {archivedCount > 0 && stockView === "all" ? (
+            <Text style={styles.archivedNote} testID="inventory-archived-note">
+              {t("stock.archivedNote", { count: archivedCount })}
+            </Text>
+          ) : null}
 
-          {visibleItems.length === 0 ? (
+          {stockView === "low" && lowItems.length === 0 && !search.trim() ? (
+            <EmptyState
+              icon="check-circle-outline"
+              title={t("stock.noLowTitle")}
+              message={t("stock.noLowBody", { count: LOW_STOCK })}
+              action={
+                <PrimaryButton
+                  label={t("stock.viewAll")}
+                  icon="format-list-bulleted"
+                  variant="secondary"
+                  onPress={() => setStockView("all")}
+                />
+              }
+            />
+          ) : listedItems.length === 0 ? (
             <EmptyState
               icon="magnify"
               title={t("inventory.noMatchTitle")}
@@ -296,8 +396,9 @@ function StockContent({
             />
           ) : (
             <ResponsiveList>
-              {visibleItems.map((item) => {
+              {listedItems.map((item) => {
                 const key = `${item.inventoryLocationId}:${item.variantId}`;
+                const archived = isArchived(item);
                 return (
                   <PressableRow
                     key={key}
@@ -305,26 +406,35 @@ function StockContent({
                     density="compact"
                     onPress={() => setSelected(item)}
                   >
-                    <View style={styles.row}>
+                    <View style={[styles.row, archived && styles.archivedRow]}>
                       <View style={styles.icon}>
                         <AppIcon name="hanger" size={20} color={colors.brand} />
                       </View>
                       <View style={styles.copy}>
-                        <Text numberOfLines={1} style={styles.name}>
+                        <Text numberOfLines={2} style={styles.name}>
                           {item.productName}
                         </Text>
                         <Text numberOfLines={1} style={styles.meta}>
                           {item.sku} · {locationName(item.inventoryLocationId)}
                         </Text>
                       </View>
+                      {archived ? (
+                        <Badge
+                          label={t("stock.archived")}
+                          tone="neutral"
+                          testID={`inventory-archived-${key}`}
+                        />
+                      ) : null}
                       <Badge
                         label={String(item.onHand)}
                         tone={
-                          item.onHand === 0
-                            ? "danger"
-                            : item.onHand <= LOW_STOCK
-                              ? "warning"
-                              : "neutral"
+                          archived
+                            ? "neutral"
+                            : item.onHand === 0
+                              ? "danger"
+                              : item.onHand <= LOW_STOCK
+                                ? "warning"
+                                : "neutral"
                         }
                         testID={`inventory-onhand-${key}`}
                       />
@@ -345,11 +455,12 @@ function StockContent({
         journal={journal}
         write={context.access.inventory.write}
         canEditDetails={context.access.catalog.canRead}
+        productStatus={selected ? statusOf(selected) : undefined}
         locationName={locationName}
         suppliers={supplierOptions}
         writesAvailable={writesAvailable}
         onClose={() => setSelected(null)}
-        onChanged={reload}
+        onChanged={reloadAll}
         onConcurrencyConflict={onConflict}
         onStorageUnavailable={() => setStorageFailed(true)}
       />
@@ -371,6 +482,8 @@ const useStyles = createThemedStyles((colors) => {
     copy: { flex: 1, minWidth: 0, gap: 2 },
     name: { color: colors.ink, ...typography.cardTitle },
     meta: { color: colors.inkMuted, ...typography.caption },
+    archivedRow: { opacity: 0.55 },
+    archivedNote: { color: colors.inkMuted, ...typography.caption },
   });
   return { colors, styles };
 });

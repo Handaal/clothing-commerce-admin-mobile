@@ -71,8 +71,14 @@ function cod(
 
 function setup(
   data: OrderDetailResponse,
-  options: { canFulfill?: boolean; canCancel?: boolean; canCollect?: boolean } = {},
+  options: {
+    canConfirm?: boolean;
+    canFulfill?: boolean;
+    canCancel?: boolean;
+    canCollect?: boolean;
+  } = {},
   client = {
+    confirmOrder: vi.fn(),
     fulfillOrder: vi.fn().mockResolvedValue(order([3, 2])),
     cancelOrder: vi.fn().mockResolvedValue(order([0, 0], "cancelled")),
     collectOrderPayment: vi.fn().mockResolvedValue(cod(order([3, 2]), "captured")),
@@ -86,6 +92,7 @@ function setup(
     <OrderOperations
       data={data}
       client={client}
+      canConfirm={options.canConfirm ?? false}
       canFulfill={options.canFulfill ?? true}
       canCancel={options.canCancel ?? true}
       canCollect={options.canCollect ?? false}
@@ -109,6 +116,24 @@ describe("remainingByLine", () => {
 });
 
 describe("OrderOperations", () => {
+  it("confirms with the customer before shipping is offered", async () => {
+    const unconfirmed = order([0, 0]);
+    unconfirmed.header.confirmedAt = null;
+    const { client, onUpdated } = setup(unconfirmed, { canConfirm: true });
+    expect(screen.queryByTestId("order-fulfil")).toBeNull();
+    expect(screen.getByTestId("order-cancel")).toBeTruthy();
+    const next = order([0, 0]);
+    client.confirmOrder.mockResolvedValue(next);
+    fireEvent.click(screen.getByTestId("order-confirm"));
+    await waitFor(() =>
+      expect(client.confirmOrder).toHaveBeenCalledWith({
+        orderId: ORDER_A,
+        idempotencyKey: "key-1",
+      }),
+    );
+    expect(onUpdated).toHaveBeenCalledWith(next);
+  });
+
   it("fulfils everything left with explicit lines and hands back the new detail", async () => {
     const { client, onUpdated } = setup(order([0, 0]));
     expect(screen.getByTestId("order-fulfil").textContent).toContain("Mark as fulfilled");
@@ -148,6 +173,7 @@ describe("OrderOperations", () => {
 
   it("retries an ambiguous network failure with the SAME idempotency key", async () => {
     const client = {
+      confirmOrder: vi.fn(),
       fulfillOrder: vi
         .fn()
         .mockRejectedValueOnce(new ApiNetworkError("offline"))
@@ -167,6 +193,7 @@ describe("OrderOperations", () => {
 
   it("explains a definitive refusal and offers a reload when the order moved", async () => {
     const client = {
+      confirmOrder: vi.fn(),
       fulfillOrder: vi.fn().mockRejectedValue(new ApiHttpError("x", 409, "OVER_FULFILLMENT", null)),
       cancelOrder: vi.fn(),
       collectOrderPayment: vi.fn(),
@@ -253,6 +280,7 @@ describe("OrderOperations — delivered + cash collected (SDK 0.54)", () => {
 
   it("explains a not-fully-shipped refusal and offers a reload", async () => {
     const client = {
+      confirmOrder: vi.fn(),
       fulfillOrder: vi.fn(),
       cancelOrder: vi.fn(),
       collectOrderPayment: vi

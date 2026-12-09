@@ -13,7 +13,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useI18n, type MessageKey } from "../i18n";
+import { formatMoneyMinor } from "../products/display";
 import { useSession } from "../session/SessionProvider";
+import { NoAccessScreen } from "../ui/SignInScreen";
+import { useToast } from "../ui/Toast";
 import { AppIcon, type AppIconName } from "../ui/Icon";
 import { radius, shadows, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
@@ -25,6 +28,7 @@ import {
   type ManagementRoute,
   type ManagementSectionId,
 } from "./sections";
+import { useNavBadges, type NavBadges } from "./useNavBadges";
 
 interface PrimaryNavigationItem {
   id: ManagementSectionId | "more";
@@ -32,6 +36,7 @@ interface PrimaryNavigationItem {
   icon: AppIconName;
   route: ManagementRoute;
   available: boolean;
+  badge?: number;
 }
 
 function webNavigationItem(active: boolean): ViewProps {
@@ -63,11 +68,38 @@ const PRIMARY_NAV_PRESENTATION: Record<
 /** Persistent phone navigation for authenticated management routes. */
 export function ManagementShell({ children }: { children: ReactNode }) {
   const { styles } = useStyles();
-  const { state } = useSession();
+  const { state, getTenantClient } = useSession();
   const pathname = usePathname();
   const router = useRouter();
   const { t, dir } = useI18n();
+  const toast = useToast();
+  const ready = state.phase === "ready";
+  const badges: NavBadges = useNavBadges(
+    // Some test harnesses mount the shell with a partial session; badges simply stay off there.
+    ready && typeof getTenantClient === "function" ? getTenantClient(state.tenantId) : null,
+    ready ? state.context : null,
+    (order) => {
+      toast.info(
+        t("nav.newOrderBody", {
+          number: order.orderNumber,
+          total: formatMoneyMinor(order.totalMinor, order.currency),
+        }),
+        {
+          title: t("nav.newOrderTitle"),
+          durationMs: 8000,
+          action: {
+            label: t("nav.newOrderOpen"),
+            icon: "arrow-right",
+            onPress: () => router.push(`/orders/${order.id}`),
+          },
+        },
+      );
+    },
+  );
 
+  // An account without a business sees the same message on every link.
+  if (state.phase === "no-access") return <NoAccessScreen />;
+  if (pathname === "/setup") return children;
   if (state.phase !== "ready") return children;
 
   const context = state.context;
@@ -81,6 +113,7 @@ export function ManagementShell({ children }: { children: ReactNode }) {
         icon: presentation.icon,
         route: section.route as ManagementRoute,
         available: section.visible(context),
+        badge: id === "orders" ? badges.orders : id === "inventory" ? badges.inventory : undefined,
       };
     }),
     { id: "more", label: t("nav.more"), icon: "dots-grid", route: "/more", available: true },
@@ -142,7 +175,12 @@ function NavigationBar({
     <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={styles.navigationSafeArea}>
       <View style={styles.navigation} accessibilityRole="tablist">
         {target ? (
-          <View pointerEvents="none" style={styles.navigationIndicatorLayer}>
+          <View
+            pointerEvents="none"
+            // onLayout supplies physical x coordinates in both reading directions. Applied inline:
+            // react-native-web strips `direction` from StyleSheet.create (and warns).
+            style={[styles.navigationIndicatorLayer, { direction: "ltr" }]}
+          >
             <Animated.View
               pointerEvents="none"
               accessible={false}
@@ -188,7 +226,18 @@ function NavigationBar({
                 pressed && styles.navigationItemPressed,
               ]}
             >
-              <NavigationIcon name={item.icon} active={active} reduceMotion={reduceMotion} />
+              <View>
+                <NavigationIcon name={item.icon} active={active} reduceMotion={reduceMotion} />
+                {item.badge ? (
+                  <View
+                    testID={`nav-${item.id}-badge`}
+                    accessibilityLabel={String(item.badge)}
+                    style={styles.badge}
+                  >
+                    <Text style={styles.badgeText}>{item.badge > 99 ? "99+" : item.badge}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={[styles.navigationLabel, active && styles.navigationLabelActive]}>
                 {item.label}
               </Text>
@@ -295,14 +344,11 @@ const useStyles = createThemedStyles((colors) => {
       shadowOffset: { width: 0, height: 5 },
       elevation: 4,
     },
-    navigationIndicatorLayer: {
-      ...StyleSheet.absoluteFill,
-      // onLayout supplies physical x coordinates in both reading directions.
-      direction: "ltr",
-    },
+    navigationIndicatorLayer: { ...StyleSheet.absoluteFill },
     navigationIndicator: {
       position: "absolute",
-      insetInlineStart: 0,
+      // Physical left: onLayout x is measured from the left edge in both reading directions.
+      left: 0,
       borderRadius: 21,
       backgroundColor: colors.brand,
       shadowColor: colors.brandStrong,
@@ -325,6 +371,21 @@ const useStyles = createThemedStyles((colors) => {
       letterSpacing: 0.15,
     },
     navigationLabelActive: { color: colors.onBrand, fontWeight: "800" },
+    badge: {
+      position: "absolute",
+      top: -4,
+      right: -6,
+      minWidth: 18,
+      height: 18,
+      paddingHorizontal: 4,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      borderWidth: 2,
+      borderColor: colors.surfaceRaised,
+      backgroundColor: colors.accent,
+    },
+    badgeText: { color: colors.white, fontSize: 10, lineHeight: 12, fontWeight: "800" },
   });
   return { colors, styles };
 });

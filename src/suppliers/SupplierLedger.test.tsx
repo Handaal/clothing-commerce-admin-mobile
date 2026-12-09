@@ -13,6 +13,7 @@ import {
 } from "../test-support/fixtures";
 import type { SelectOption } from "../ui/components";
 import { SupplierLedger } from "./SupplierLedger";
+import { pickCalendarDay } from "../test-support/date-picker";
 
 function renderLedger(overrides: Parameters<typeof fakeSupplierAdapter>[0] = {}, canManage = true) {
   const adapter = fakeSupplierAdapter(overrides);
@@ -58,9 +59,8 @@ describe("SupplierLedger", () => {
   it("adds a reminder through the adapter", async () => {
     const createSupplierReminder = vi.fn(async () => supplierReminder());
     renderLedger({ createSupplierReminder });
-    fireEvent.change(await screen.findByTestId("supplier-reminder-due"), {
-      target: { value: "2026-10-01" },
-    });
+    fireEvent.click(await screen.findByTestId("supplier-reminder-due"));
+    pickCalendarDay("supplier-reminder-due", "2026-10-01");
     fireEvent.click(screen.getByTestId("supplier-reminder-submit"));
     await waitFor(() => expect(createSupplierReminder).toHaveBeenCalledTimes(1));
     expect(createSupplierReminder).toHaveBeenCalledWith(

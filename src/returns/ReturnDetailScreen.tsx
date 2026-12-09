@@ -22,6 +22,7 @@ import {
   TextButton,
   TextField,
   Title,
+  StatusBadge,
 } from "../ui/components";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
@@ -35,6 +36,7 @@ import {
   returnSourceLabel,
 } from "./refund";
 import { describeReturnWriteError } from "./write-errors";
+import { formatDateTime } from "../i18n/format-date";
 
 /** Max settlement-reference length the API accepts (mirrors the POS desk's cap). */
 const MAX_SETTLEMENT_REFERENCE = 200;
@@ -137,11 +139,10 @@ function ReturnDetail({
         onBack={onBack}
       />
       <View style={{ flexDirection: "row", gap: 8 }}>
-        <Badge label={data.status} testID="return-detail-status" />
+        <StatusBadge status={data.status} testID="return-detail-status" />
         <Badge label={returnChannelLabel(data.channel)} testID="return-detail-channel" />
       </View>
       <Divider />
-      <InfoRow label={t("returnDetail.originalOrder")} value={data.orderId} />
       {onOpenOrder ? (
         <TextButton label={t("returnDetail.viewOrder")} onPress={() => onOpenOrder(data.orderId)} />
       ) : null}
@@ -149,10 +150,8 @@ function ReturnDetail({
         label={t("returnDetail.returnedValue")}
         value={formatMoneyMinor(data.amountMinor, data.currency)}
       />
-      <InfoRow label={t("returnDetail.accepted")} value={data.createdAt} />
+      <InfoRow label={t("returnDetail.accepted")} value={formatDateTime(data.createdAt)} />
       <InfoRow label={t("returnDetail.source")} value={returnSourceLabel(data.source)} />
-      <InfoRow label={t("returnDetail.actor")} value={data.actorMembershipId} />
-      <InfoRow label={t("returnDetail.returnId")} value={data.id} />
 
       <Divider />
       <Eyebrow>{t("returnDetail.refund")}</Eyebrow>
@@ -170,7 +169,7 @@ function ReturnDetail({
         <InfoRow label={t("returnDetail.settlementRef")} value={refund.settlementReference} />
       ) : null}
       {refund.settledAt ? (
-        <InfoRow label={t("returnDetail.settled")} value={refund.settledAt} />
+        <InfoRow label={t("returnDetail.settled")} value={formatDateTime(refund.settledAt)} />
       ) : null}
 
       {canSettleRefund(refund) ? (
@@ -188,10 +187,6 @@ function ReturnDetail({
       {data.inventoryOperationId ? (
         <View>
           <Body>{t("returnDetail.restockedNote")}</Body>
-          {data.inventoryLocationId ? (
-            <InfoRow label={t("returnDetail.receivingLocation")} value={data.inventoryLocationId} />
-          ) : null}
-          <InfoRow label={t("returnDetail.inventoryOperation")} value={data.inventoryOperationId} />
         </View>
       ) : (
         <Body>{t("returnDetail.noReceipt")}</Body>
@@ -213,7 +208,6 @@ function ReturnDetail({
               label={t("returnDetail.lineRefund")}
               value={formatMoneyMinor(line.amountMinor, data.currency)}
             />
-            <InfoRow label={t("returnDetail.variant")} value={line.variantId} />
           </View>
         ))}
       </View>

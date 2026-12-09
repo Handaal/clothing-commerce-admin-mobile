@@ -1,8 +1,9 @@
 import { View } from "react-native";
 
 import { useI18n } from "../i18n";
-import { Body, Eyebrow, SelectField, type SelectOption } from "../ui/components";
+import { Eyebrow, SelectField, type SelectOption } from "../ui/components";
 import type { RoleOption } from "./model";
+import { RolePermissions } from "./RolePermissions";
 
 export interface RoleSelectorProps {
   /** EXISTING assignable roles, provided by the adapter. This UI never creates/edits roles or permissions. */
@@ -38,10 +39,10 @@ export function RoleSelector({
         testIDPrefix={testIDPrefix}
         emptyLabel={t("staffRole.emptyLabel")}
       />
-      {selected?.permissionSummary ? (
+      {selected?.permissionKeys?.length ? (
         <View style={{ gap: 4 }} testID={`${testIDPrefix}-summary`}>
           <Eyebrow>{t("staffRole.grants")}</Eyebrow>
-          <Body>{selected.permissionSummary}</Body>
+          <RolePermissions permissionKeys={selected.permissionKeys} />
         </View>
       ) : null}
     </View>

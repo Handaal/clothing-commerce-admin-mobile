@@ -24,6 +24,9 @@ import { t } from "../i18n";
  * - `cannot-delegate` — anti-escalation (`STAFF_PRIVILEGE_ESCALATION`): you may not grant a role or scope
  *   carrying authority you do not yourself hold tenant-wide (this one code covers foreign-scope too).
  * - `last-admin` — you may not remove/suspend/deactivate the final staff administrator (`LAST_STAFF_ADMIN`).
+ * - `last-pos-admin` — you may not leave the tills without a manager (`LAST_POS_ADMIN`).
+ * - `owner-only` — only an owner may give out Owner or suspend/deactivate an owner (`OWNER_REQUIRED`).
+ * - `last-owner` — the business must keep one active owner (`LAST_OWNER`).
  * - `staff-conflict` — the membership/assignment is in a conflicting state (`STAFF_CONFLICT`): already a
  *   member, a duplicate active assignment, a revoked membership, or a refused lifecycle transition.
  * - `identity-inactive` — the chosen identity is not active and cannot be linked (`IDENTITY_INACTIVE`).
@@ -37,6 +40,9 @@ import { t } from "../i18n";
 export type StaffErrorCategory =
   | "cannot-delegate"
   | "last-admin"
+  | "last-pos-admin"
+  | "owner-only"
+  | "last-owner"
   | "staff-conflict"
   | "identity-inactive"
   | "invalid"
@@ -54,6 +60,9 @@ export type StaffErrorCategory =
 export const STAFF_ERROR_CODES = {
   privilegeEscalation: "STAFF_PRIVILEGE_ESCALATION",
   lastAdmin: "LAST_STAFF_ADMIN",
+  lastPosAdmin: "LAST_POS_ADMIN",
+  ownerOnly: "OWNER_REQUIRED",
+  lastOwner: "LAST_OWNER",
   staffConflict: "STAFF_CONFLICT",
   identityInactive: "IDENTITY_INACTIVE",
   invalid: "INVALID_STAFF",
@@ -84,6 +93,9 @@ export function categorizeStaffWriteError(error: ClassifiedCommerceError): Staff
   const codes = STAFF_ERROR_CODES;
   if (code === codes.privilegeEscalation) return "cannot-delegate";
   if (code === codes.lastAdmin) return "last-admin";
+  if (code === codes.lastPosAdmin) return "last-pos-admin";
+  if (code === codes.ownerOnly) return "owner-only";
+  if (code === codes.lastOwner) return "last-owner";
   if (code === codes.staffConflict) return "staff-conflict";
   if (code === codes.identityInactive) return "identity-inactive";
   if (code === codes.invalid) return "invalid";
@@ -113,6 +125,27 @@ export function describeStaffWriteError(error: ClassifiedCommerceError): Describ
         category,
         heading: t("staffWriteErr.lastAdmin"),
         message: t("staffWriteErr.lastAdminMsg"),
+        recovery: "none",
+      };
+    case "last-pos-admin":
+      return {
+        category,
+        heading: t("staffWriteErr.lastPosAdmin"),
+        message: t("staffWriteErr.lastPosAdminMsg"),
+        recovery: "none",
+      };
+    case "owner-only":
+      return {
+        category,
+        heading: t("staffWriteErr.ownerOnly"),
+        message: t("staffWriteErr.ownerOnlyMsg"),
+        recovery: "none",
+      };
+    case "last-owner":
+      return {
+        category,
+        heading: t("staffWriteErr.lastOwner"),
+        message: t("staffWriteErr.lastOwnerMsg"),
         recovery: "none",
       };
     case "staff-conflict":

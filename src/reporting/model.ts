@@ -1,3 +1,5 @@
+import type { ReportInsightsResponse } from "@shifted/clothing-commerce-sdk";
+
 /** Admin-owned reporting view models. SDK wire types stay in adapter.ts. */
 
 export type DatePreset = "today" | "7-days" | "30-days" | "custom";
@@ -78,6 +80,8 @@ export interface NamedSalesBreakdown {
   discountMinor: number;
   netMinor: number;
   orders: number;
+  /** Pieces sold — present for the brand breakdown only (each order line counts toward its brand). */
+  itemsSold?: number;
 }
 
 export interface CurrencySalesGroup {
@@ -111,10 +115,17 @@ export interface StockSummary {
 
 export interface DashboardReport {
   meta: ReportMeta;
+  /** Business overview for the same period; null when it could not be loaded. */
+  insights: ReportInsightsResponse | null;
+  /** Net staff pay for the same period; null without payroll access. */
+  payrollNetMinor: number | null;
   currencies: CurrencySalesGroup[];
   stock: StockSummary;
   topProducts: ProductRankingRow[];
+  /** The first page of products in stock with no sales (the dashboard reads at most a handful). */
   noSalesWithCurrentStock: ProductRankingRow[];
+  /** More such products exist than were read, so a count is "N+" rather than exact. */
+  noSalesHasMore: boolean;
 }
 
 export type SalesReportView =
@@ -225,4 +236,22 @@ export interface SupplierReportRow {
 export interface SuppliersReport {
   meta: ReportMeta;
   suppliers: ReportPage<SupplierReportRow>;
+}
+
+/** One item's current selling price vs unit cost. Cost/profit/margin are null when no cost is recorded. */
+export interface ProfitabilityRow {
+  id: string;
+  productName: string;
+  variantName: string | null;
+  sku: string;
+  currency: string;
+  sellingPriceMinor: number;
+  unitCostMinor: number | null;
+  profitMinor: number | null;
+  marginBasisPoints: number | null;
+}
+
+/** Current catalogue state — no period. */
+export interface ProfitabilityReport {
+  items: ReportPage<ProfitabilityRow>;
 }

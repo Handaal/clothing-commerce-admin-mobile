@@ -47,6 +47,12 @@ export function describePromotionWriteError(
         message: t("promoWriteErr.invalidMsg"),
         recovery: "edit",
       };
+    case "STOREFRONT_CONTENT_CHANGED":
+      return {
+        heading: t("sfContent.changedTitle"),
+        message: t("sfContent.changedMsg"),
+        recovery: "none",
+      };
     case "IDEMPOTENCY_CONFLICT":
       return {
         heading: t("writeErr.duplicateOp"),

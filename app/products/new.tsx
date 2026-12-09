@@ -15,7 +15,7 @@ export default function CreateProductRoute() {
     <CreateProductScreen
       tenantId={state.tenantId}
       context={state.context}
-      onCreated={(productId) => router.replace(`/products/${productId}`)}
+      onCreated={(productId) => router.replace(`/products/${productId}?step=variants`)}
       onBack={() => router.back()}
     />
   );

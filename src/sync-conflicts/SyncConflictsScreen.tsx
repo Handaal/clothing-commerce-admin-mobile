@@ -60,7 +60,7 @@ export function SyncConflictsScreen({ client, context }: SyncConflictsScreenProp
         : Promise.resolve<ListPosSyncConflictsResponse | null>(null),
     [allowed, client, kind],
   );
-  const { state, reload, refresh, refreshing } = useAsync(load);
+  const { state, reload, refresh, refreshing } = useAsync(load, { live: true });
 
   const report = state.status === "success" ? state.data : null;
   const options = useMemo(
@@ -188,9 +188,6 @@ function ConflictCard({ item }: { item: PosSyncConflict }) {
           label={t("syncConflicts.reference")}
           value={item.localReference ?? item.syncCommandId ?? "—"}
         />
-        {item.references.orderId ? (
-          <InfoRow label={t("syncConflicts.order")} value={item.references.orderId} />
-        ) : null}
         <InfoRow label={t("syncConflicts.detected")} value={formatDateTime(item.detectedAt)} />
         <Text>{t(`syncConflicts.next.${item.kind}` as MessageKey)}</Text>
       </View>

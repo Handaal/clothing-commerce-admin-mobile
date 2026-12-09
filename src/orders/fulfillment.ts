@@ -1,4 +1,4 @@
-import type { OrderDetailResponse } from "@shifted/clothing-commerce-sdk";
+import type { OrderDetailResponse, OrderSummary } from "@shifted/clothing-commerce-sdk";
 
 import { t } from "../i18n";
 
@@ -18,6 +18,22 @@ export function fulfillmentStatusLabel(status: FulfillmentStatus): string {
     case "fulfilled":
       return t("fulfill.fulfilled");
   }
+}
+
+/**
+ * A new website order waits for staff to confirm it with the customer before anything is packed (SDK
+ * 0.66). `undefined` means an older server without confirmation: treat the order as confirmed.
+ */
+export function awaitingConfirmation(
+  order: Pick<OrderSummary, "channel" | "status" | "confirmedAt">,
+  status: FulfillmentStatus | undefined,
+): boolean {
+  return (
+    order.channel === "online" &&
+    order.status === "placed" &&
+    order.confirmedAt === null &&
+    (status === undefined || status === "unfulfilled")
+  );
 }
 
 /**

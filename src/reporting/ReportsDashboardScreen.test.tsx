@@ -4,7 +4,8 @@ import { ApiHttpError } from "@shifted/clothing-commerce-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ReportsDashboardScreen } from "./ReportsDashboardScreen";
-import { dashboardReport, fakeReportingAdapter } from "./test-fixtures";
+import { pickCalendarDay } from "../test-support/date-picker";
+import { dashboardReport, fakeReportingAdapter, insightsReport } from "./test-fixtures";
 
 afterEach(() => cleanup());
 
@@ -18,17 +19,44 @@ describe("ReportsDashboardScreen", () => {
         onBack={() => undefined}
       />,
     );
-    // Reporting boundaries (timezone, from/to) sit behind "More details".
-    fireEvent.click(await screen.findByTestId("report-meta-toggle"));
-    expect(screen.getByText("Africa/Cairo")).toBeTruthy();
-    expect(screen.getAllByText("Gross").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("AOV").length).toBe(2);
-    expect(screen.getAllByText("Returns and refunds — separate from sales").length).toBe(2);
-    expect(screen.getAllByText("POS vs Online").length).toBe(2);
-    expect(screen.getAllByText("Brand breakdown").length).toBe(2);
+    // The period is one plain line of dates — no timezone names or raw timestamps.
+    const period = await screen.findByTestId("report-period");
+    expect(period.textContent).toMatch(/^Showing 1 Sept? 2026 – 7 Sept? 2026$/);
+    expect(period.textContent).not.toMatch(/T\d{2}:|Africa\/Cairo/);
+    expect(screen.getAllByText("Sales before discounts").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Average order").length).toBe(2);
+    expect(screen.getAllByText("Returns and refunds").length).toBe(2);
+    expect(screen.getAllByText("Shop vs website").length).toBe(2);
+    expect(screen.getAllByText("Sales by brand").length).toBe(2);
     expect(screen.getAllByText("Linen Shirt").length).toBe(2);
-    expect(screen.getByText("Current stock summary")).toBeTruthy();
-    expect(screen.getByText("No sales in period with current stock")).toBeTruthy();
+    expect(screen.getByText("Stock right now")).toBeTruthy();
+    expect(screen.getByText("In stock but not selling")).toBeTruthy();
+    // Timestamps read as dates, never ISO strings.
+    expect(screen.queryByText(/\d{4}-\d{2}-\d{2}T/)).toBeNull();
+  });
+
+  it("shows the business overview when it loads", async () => {
+    render(
+      <ReportsDashboardScreen
+        adapter={fakeReportingAdapter({
+          getDashboard: async () => ({
+            ...dashboardReport(),
+            insights: insightsReport(),
+            payrollNetMinor: 20_000,
+          }),
+        })}
+        canRead
+        onOpen={() => undefined}
+        onBack={() => undefined}
+      />,
+    );
+    expect(await screen.findByTestId("insights-overview")).toBeTruthy();
+    expect(screen.getByText("How customers paid")).toBeTruthy();
+    expect(screen.getByText("Cash on delivery")).toBeTruthy();
+    expect(screen.getByText("Busiest day: Friday. Busiest hour: around 18.")).toBeTruthy();
+    expect(screen.getByText("No category")).toBeTruthy();
+    expect(screen.getByText("Profit after staff pay")).toBeTruthy();
+    expect(screen.getByTestId("insights-missing-cost").textContent).toContain("1 pieces (");
   });
 
   it("keeps multiple currencies separate and requires an explicit selector choice", async () => {
@@ -42,13 +70,13 @@ describe("ReportsDashboardScreen", () => {
     );
     expect(await screen.findByTestId("currency-group-USD")).toBeTruthy();
     expect(screen.getByTestId("currency-group-EUR")).toBeTruthy();
-    expect(screen.getByText("All currencies (shown separately)")).toBeTruthy();
+    expect(screen.getByText("All currencies")).toBeTruthy();
     fireEvent.click(screen.getByTestId("report-currency-EUR"));
     expect(screen.queryByTestId("currency-group-USD")).toBeNull();
     expect(screen.getByTestId("currency-group-EUR")).toBeTruthy();
   });
 
-  it("changes date presets and validates a custom range before loading it", async () => {
+  it("changes date presets and loads a custom range picked on the calendar", async () => {
     const getDashboard = vi.fn(async () => dashboardReport());
     render(
       <ReportsDashboardScreen
@@ -58,16 +86,23 @@ describe("ReportsDashboardScreen", () => {
         onBack={() => undefined}
       />,
     );
-    await screen.findByTestId("report-meta-toggle");
+    await screen.findByTestId("report-period");
     fireEvent.click(screen.getByTestId("report-date-preset-7-days"));
     await waitFor(() =>
-      expect(getDashboard).toHaveBeenLastCalledWith({ range: { preset: "7-days" } }),
+      // The report itself, plus the same-length period before it for the up/down chips.
+      expect(getDashboard).toHaveBeenCalledWith({ range: { preset: "7-days" } }),
     );
+    // "Custom" opens the calendar straight away; tapping the later day first still gives a valid range.
     fireEvent.click(screen.getByTestId("report-date-preset-custom"));
-    fireEvent.change(screen.getByTestId("report-date-from"), { target: { value: "2026-09-20" } });
-    fireEvent.change(screen.getByTestId("report-date-to"), { target: { value: "2026-09-01" } });
-    fireEvent.click(screen.getByText("Apply custom range"));
-    expect(screen.getByTestId("report-date-error").textContent).toContain("Start date");
+    pickCalendarDay("report-date-range", "2026-09-20");
+    pickCalendarDay("report-date-range", "2026-09-01");
+    fireEvent.click(screen.getByTestId("report-date-range-apply"));
+    await waitFor(() =>
+      expect(getDashboard).toHaveBeenCalledWith({
+        range: { preset: "custom", from: "2026-09-01", to: "2026-09-20" },
+      }),
+    );
+    expect(screen.getByTestId("report-date-range").textContent).toContain("1 Sept 2026");
   });
 
   it("renders empty, concise error, access-denied and pending-transport states", async () => {
@@ -167,7 +202,7 @@ describe("ReportsDashboardScreen", () => {
         onBack={() => undefined}
       />,
     );
-    await screen.findByTestId("report-meta-toggle");
+    await screen.findByTestId("report-period");
     for (const report of [
       "sales",
       "products",

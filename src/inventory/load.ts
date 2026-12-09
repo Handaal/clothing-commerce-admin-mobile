@@ -36,3 +36,43 @@ export function loadAllInventory(
     MAX_INVENTORY_PAGES,
   );
 }
+
+export type ProductStatus = "draft" | "active" | "archived";
+
+/**
+ * productId -> lifecycle status for every product (no status filter, so archived ones are included).
+ * Inventory rows carry no product status; the Stock screen joins this map to mark archived products,
+ * sink them to the bottom and leave them out of the totals.
+ */
+export async function loadProductStatuses(
+  client: Pick<TenantCommerceClient, "listProducts">,
+): Promise<Map<string, ProductStatus>> {
+  const products = await collectAllPages(
+    (cursor) => client.listProducts({ limit: 100, ...(cursor ? { cursor } : {}) }),
+    MAX_INVENTORY_PAGES,
+  );
+  return new Map(products.map((p) => [p.id, p.status]));
+}
+
+/** API default for the business's running-low threshold, used only if a response somehow lacks it. */
+export const DEFAULT_LOW_STOCK_THRESHOLD = 5;
+
+export interface InventoryWithThreshold {
+  items: InventoryItem[];
+  /** The business's saved running-low threshold (1…N on hand is low), returned with every inventory page. */
+  lowStockThreshold: number;
+}
+
+/** {@link loadAllInventory} plus the business's running-low threshold carried by the inventory response. */
+export async function loadAllInventoryWithThreshold(
+  client: Pick<TenantCommerceClient, "listInventory">,
+  query: InventoryListQuery = {},
+): Promise<InventoryWithThreshold> {
+  let lowStockThreshold = DEFAULT_LOW_STOCK_THRESHOLD;
+  const items = await collectAllPages(async (cursor) => {
+    const page = await client.listInventory({ ...query, cursor });
+    lowStockThreshold = page.lowStockThreshold ?? lowStockThreshold;
+    return page;
+  }, MAX_INVENTORY_PAGES);
+  return { items, lowStockThreshold };
+}

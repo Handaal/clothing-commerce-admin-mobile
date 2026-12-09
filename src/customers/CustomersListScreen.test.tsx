@@ -5,23 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MEMBERSHIP_A, TENANT_A, meContext, tenant } from "../test-support/fixtures";
 import { createMemoryTenantStorage } from "../tenant/storage";
-import { CustomersListScreen } from "./CustomersListScreen";
+import { CustomersListScreen, type CustomerView } from "./CustomersListScreen";
 
 const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
   listCustomers: vi.fn(),
-  signOut: vi.fn(async () => {}),
+  listCustomerDues: vi.fn(),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -32,6 +29,7 @@ vi.mock("../commerce/client", () => ({
       tenantId,
       getContext: mocks.getContext,
       listCustomers: mocks.listCustomers,
+      listCustomerDues: mocks.listCustomerDues,
     }),
   }),
 }));
@@ -68,7 +66,7 @@ function customerList(overrides = {}): CustomerListResponse {
   };
 }
 
-function Harness() {
+function Harness({ initialView }: { initialView?: CustomerView }) {
   const { state } = useSession();
   if (state.phase !== "ready") return <span data-testid="phase">{state.phase}</span>;
   return (
@@ -76,16 +74,33 @@ function Harness() {
       tenantId={state.tenantId}
       onOpenCustomer={onOpenCustomer}
       onBack={onBack}
+      initialView={initialView}
     />
   );
 }
 
-function renderScreen() {
+function renderScreen(initialView?: CustomerView) {
   return render(
     <SessionProvider storage={createMemoryTenantStorage()}>
-      <Harness />
+      <Harness initialView={initialView} />
     </SessionProvider>,
   );
+}
+
+function due(overrides: Record<string, unknown>) {
+  return {
+    customerId: CUSTOMER_A,
+    customerName: "Mona Adel",
+    phone: "+20 10 1234 5678",
+    currency: "EGP",
+    purchasedMinor: 100_000,
+    paidMinor: 0,
+    outstandingMinor: 100_000,
+    lastPaymentAt: null,
+    nextDueDate: null,
+    isOverdue: false,
+    ...overrides,
+  };
 }
 
 beforeEach(() => {
@@ -93,6 +108,7 @@ beforeEach(() => {
   mocks.getMyTenants.mockResolvedValue([tenant(TENANT_A, "Acme", MEMBERSHIP_A)]);
   mocks.getContext.mockResolvedValue(meContext(TENANT_A));
   mocks.listCustomers.mockResolvedValue(customerList());
+  mocks.listCustomerDues.mockResolvedValue({ items: [] });
 });
 
 afterEach(() => cleanup());
@@ -102,7 +118,10 @@ describe("CustomersListScreen", () => {
     renderScreen();
     expect(await screen.findByTestId(`customer-row-${CUSTOMER_A}`)).toBeTruthy();
     expect(screen.getByText("Mona Adel")).toBeTruthy();
-    expect(screen.getByText("USD 1,200.00")).toBeTruthy();
+    // One summary line: phone · lifetime spend · last order.
+    expect(screen.getByTestId(`customer-summary-${CUSTOMER_A}`).textContent).toContain(
+      "Spent USD 1,200.00",
+    );
   });
 
   it("opens a customer on press", async () => {
@@ -123,5 +142,42 @@ describe("CustomersListScreen", () => {
     mocks.listCustomers.mockResolvedValue(customerList({ items: [] }));
     renderScreen();
     expect(await screen.findByTestId("customer-empty")).toBeTruthy();
+  });
+
+  it("opens on the Home Owed-to-you balances: overdue first, with the same total", async () => {
+    mocks.listCustomerDues.mockResolvedValue({
+      items: [
+        due({ customerId: "c-big", customerName: "Big", outstandingMinor: 50_000 }),
+        due({
+          customerId: "c-late",
+          customerName: "Late",
+          outstandingMinor: 10_000,
+          isOverdue: true,
+          nextDueDate: "2026-11-01",
+        }),
+        due({ customerId: "c-paid", customerName: "Paid", outstandingMinor: 0 }),
+      ],
+    });
+    renderScreen("owing");
+    await screen.findByTestId("customer-due-row-c-late");
+    const rows = screen
+      .getAllByTestId(/^customer-due-row-/)
+      .map((row) => row.getAttribute("data-testid"));
+    expect(rows).toEqual(["customer-due-row-c-late", "customer-due-row-c-big"]);
+    expect(screen.getByTestId("customer-dues-summary").textContent).toContain("EGP 600.00");
+    expect(mocks.listCustomers).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("customers-view-overdue"));
+    await waitFor(() => expect(screen.queryByTestId("customer-due-row-c-big")).toBeNull());
+    expect(screen.getByTestId("customer-dues-summary").textContent).toContain("EGP 100.00");
+
+    fireEvent.click(screen.getByTestId("customer-due-row-c-late"));
+    expect(onOpenCustomer).toHaveBeenCalledWith("c-late");
+  });
+
+  it("says so when nobody is overdue", async () => {
+    mocks.listCustomerDues.mockResolvedValue({ items: [due({})] });
+    renderScreen("overdue");
+    expect(await screen.findByTestId("customer-dues-empty")).toBeTruthy();
   });
 });

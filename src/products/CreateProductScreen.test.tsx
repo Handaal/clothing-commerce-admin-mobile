@@ -22,14 +22,11 @@ const mocks = vi.hoisted(() => ({
   createProduct: vi.fn(),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: vi.fn(),
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -214,6 +211,6 @@ describe("CreateProductScreen", () => {
       meContext(TENANT_A, { catalog: { canRead: true, tenantWide: true, brands: [] } }),
     );
     renderScreen();
-    expect(await screen.findByText(/No brand is available/)).toBeTruthy();
+    expect(await screen.findByText(/No brand is open to your account/)).toBeTruthy();
   });
 });

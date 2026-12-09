@@ -23,17 +23,13 @@ const mocks = vi.hoisted(() => ({
   getOrder: vi.fn(),
   getReturnEligibility: vi.fn(),
   createReturn: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 

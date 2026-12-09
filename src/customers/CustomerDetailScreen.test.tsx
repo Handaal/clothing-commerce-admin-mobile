@@ -22,17 +22,13 @@ const mocks = vi.hoisted(() => ({
   getContext: vi.fn(),
   getCustomer: vi.fn(),
   listCustomerOrders: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -47,6 +43,8 @@ vi.mock("../commerce/client", () => ({
     }),
   }),
 }));
+
+vi.mock("expo-crypto", () => ({ randomUUID: () => "mock-uuid" }));
 
 vi.mock("../tenant/secure-storage", () => ({
   createSecureTenantStorage: () => createMemoryTenantStorage(),

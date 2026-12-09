@@ -1,113 +1,198 @@
-import { useSignIn } from "@clerk/expo";
+import { AccountPasswordSchema, ApiHttpError } from "@shifted/clothing-commerce-sdk";
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
-import { useI18n } from "../i18n";
-import { Body, Eyebrow, PrimaryButton, Screen, Title } from "./components";
+import { useI18n, type MessageKey } from "../i18n";
+import { BusinessSetupScreen } from "../onboarding/BusinessSetupScreen";
+import { useSession } from "../session/SessionProvider";
+import {
+  Body,
+  Checkbox,
+  Eyebrow,
+  LoadingBlock,
+  Notice,
+  PrimaryButton,
+  Screen,
+  ScrollScreen,
+  TextButton,
+  TextField,
+  Title,
+} from "./components";
 import { AppIcon } from "./Icon";
-import { radius, spacing, typography } from "./theme";
+import { LanguageToggle } from "./LanguageToggle";
+import { radius, spacing } from "./theme";
+import { useAsync } from "./useAsync";
 import { createThemedStyles } from "./useTheme";
 
 /**
- * Minimal real Clerk email/password sign-in using the Clerk core-3 signals API. This drives the
- * actual Clerk sign-in flow; it does not simulate authentication. Without valid Clerk credentials +
- * a real user, `signIn.password` returns a real error which is surfaced here rather than faked into
- * a signed-in state.
+ * Signed out: an installation nobody has set up opens the one-time setup; every other state signs in. If the
+ * service can't be reached we still show sign-in, never setup.
  */
-export function SignInScreen() {
-  const { styles, colors } = useStyles();
-  const { signIn } = useSignIn();
+export function SignedOutScreen() {
   const { t } = useI18n();
-  const [emailAddress, setEmailAddress] = useState("");
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { getInstallationSetup } = useSession();
+  const setup = useAsync(getInstallationSetup);
+  if (setup.state.status === "loading")
+    return (
+      <Screen>
+        <LoadingBlock label={t("home.loadingContext")} />
+      </Screen>
+    );
+  if (setup.state.status === "success" && setup.state.data.phase === "new")
+    return <BusinessSetupScreen onExists={setup.reload} />;
+  return (
+    <SignInScreen
+      continueSetup={setup.state.status === "success" && setup.state.data.phase === "in_progress"}
+      onReconnect={setup.state.status === "error" ? setup.reload : undefined}
+    />
+  );
+}
 
-  async function onSubmit() {
-    if (submitting) return;
-    setSubmitting(true);
-    setError(null);
+export function SignInScreen({
+  continueSetup = false,
+  onReconnect,
+}: {
+  continueSetup?: boolean;
+  onReconnect?: () => void;
+}) {
+  const { styles, colors } = useStyles();
+  const { signIn, recoverAccount } = useSession();
+  const { t } = useI18n();
+  const [mode, setMode] = useState<"sign-in" | "recover">("sign-in");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "danger" | "success"; key: MessageKey } | null>(
+    null,
+  );
+  const recovering = mode === "recover";
+
+  const submit = async () => {
+    if (busy) return;
+    const name = username.trim().toLowerCase();
+    if (!name || !password || (recovering && !recoveryCode.trim()))
+      return setNotice({ tone: "danger", key: recovering ? "setup.required" : "signIn.missing" });
+    if (recovering && !AccountPasswordSchema.safeParse(password).success)
+      return setNotice({ tone: "danger", key: "setup.err.password" });
+    setBusy(true);
+    setNotice(null);
     try {
-      const { error: passwordError } = await signIn.password({ emailAddress, password });
-      if (passwordError) {
-        setError(clerkErrorMessage(passwordError, t("signIn.genericError")));
-        return;
-      }
-      if (signIn.status === "complete") {
-        // Sets the newly created session as active.
-        await signIn.finalize();
+      if (recovering) {
+        await recoverAccount({ username: name, recoveryCode, newPassword: password });
+        switchTo("sign-in");
+        setNotice({ tone: "success", key: "signIn.recovered" });
       } else {
-        // e.g. MFA / additional verification required — not implemented in this checkpoint.
-        setError(t("signIn.mfaRequired", { status: signIn.status }));
+        await signIn({ username: name, password });
       }
-    } catch (err) {
-      setError(clerkErrorMessage(err, t("signIn.genericError")));
+    } catch (error) {
+      const status = error instanceof ApiHttpError ? error.status : 0;
+      setNotice({
+        tone: "danger",
+        key:
+          status === 429
+            ? "signIn.locked"
+            : status === 422
+              ? "setup.err.password"
+              : status === 400 || status === 401
+                ? recovering
+                  ? "signIn.recoverWrong"
+                  : "signIn.wrong"
+                : "signIn.failed",
+      });
     } finally {
-      setSubmitting(false);
+      setBusy(false);
     }
+  };
+  function switchTo(next: typeof mode) {
+    setMode(next);
+    setNotice(null);
+    setPassword("");
+    setRecoveryCode("");
   }
 
   return (
-    <Screen>
+    <ScrollScreen>
       <View style={styles.brandMark}>
         <AppIcon name="briefcase-variant-outline" size={26} color={colors.onBrand} />
       </View>
       <Eyebrow>{t("signIn.eyebrow")}</Eyebrow>
-      <Title>{t("signIn.title")}</Title>
-      <Body>{t("signIn.subtitle")}</Body>
-
-      <View style={styles.field}>
-        <Text style={styles.label}>{t("signIn.email")}</Text>
-        <TextInput
-          testID="sign-in-email"
-          style={styles.input}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          value={emailAddress}
-          onChangeText={setEmailAddress}
-          placeholder={t("signIn.emailPlaceholder")}
-          placeholderTextColor={colors.inkSubtle}
+      <Title>{t(recovering ? "signIn.recoverTitle" : "signIn.title")}</Title>
+      <Body>{t(recovering ? "signIn.recoverBody" : "signIn.subtitle")}</Body>
+      {onReconnect ? (
+        <Notice
+          tone="warning"
+          message={t("signIn.offline")}
+          action={<TextButton label={t("common.retry")} icon="refresh" onPress={onReconnect} />}
         />
-      </View>
-
-      <View style={styles.field}>
-        <Text style={styles.label}>{t("signIn.password")}</Text>
-        <TextInput
-          testID="sign-in-password"
-          style={styles.input}
-          secureTextEntry
-          textContentType="password"
-          value={password}
-          onChangeText={setPassword}
-          placeholder="••••••••"
-          placeholderTextColor={colors.inkSubtle}
+      ) : null}
+      {continueSetup && !recovering ? (
+        <Notice tone="info" message={t("signIn.continueSetup")} testID="sign-in-continue-setup" />
+      ) : null}
+      <TextField
+        label={t("signIn.username")}
+        value={username}
+        onChangeText={setUsername}
+        autoCapitalize="none"
+        testID="sign-in-username"
+      />
+      {recovering ? (
+        <TextField
+          label={t("signIn.recoveryCode")}
+          value={recoveryCode}
+          onChangeText={setRecoveryCode}
+          autoCapitalize="characters"
+          testID="sign-in-recovery-code"
         />
-      </View>
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
+      ) : null}
+      <TextField
+        label={t(recovering ? "signIn.newPassword" : "signIn.password")}
+        value={password}
+        onChangeText={setPassword}
+        hint={recovering ? t("setup.passwordHint") : undefined}
+        secure={!show}
+        autoCapitalize="none"
+        testID="sign-in-password"
+      />
+      <Checkbox label={t("setup.show")} checked={show} onChange={setShow} />
+      {notice ? (
+        <Notice tone={notice.tone} message={t(notice.key)} testID="sign-in-notice" />
+      ) : null}
       <PrimaryButton
         testID="sign-in-submit"
-        label={submitting ? t("signIn.submitting") : t("signIn.submit")}
-        icon="login"
-        onPress={onSubmit}
-        disabled={submitting}
+        label={t(busy ? "signIn.submitting" : recovering ? "signIn.recover" : "signIn.submit")}
+        icon={recovering ? "check" : "login"}
+        onPress={() => void submit()}
+        disabled={busy}
       />
+      <TextButton
+        label={t(recovering ? "signIn.back" : "signIn.forgot")}
+        testID="sign-in-switch"
+        onPress={() => switchTo(recovering ? "sign-in" : "recover")}
+      />
+      <LanguageToggle />
+    </ScrollScreen>
+  );
+}
+
+/** Signed in, but this account no longer belongs to an active business. */
+export function NoAccessScreen() {
+  const { t } = useI18n();
+  const { reload, signOut } = useSession();
+  return (
+    <Screen>
+      <Title testID="no-access">{t("signIn.noAccessTitle")}</Title>
+      <Body>{t("signIn.noAccessBody")}</Body>
+      <PrimaryButton label={t("common.retry")} onPress={reload} />
+      <TextButton label={t("common.signOut")} icon="logout" onPress={() => void signOut()} />
     </Screen>
   );
 }
 
-function clerkErrorMessage(error: unknown, fallback: string): string {
-  if (error && typeof error === "object") {
-    const maybe = error as { message?: string; errors?: { message?: string }[] };
-    return maybe.errors?.[0]?.message ?? maybe.message ?? fallback;
-  }
-  return fallback;
-}
-
-const useStyles = createThemedStyles((colors) => {
-  const styles = StyleSheet.create({
+const useStyles = createThemedStyles((colors) => ({
+  colors,
+  styles: StyleSheet.create({
     brandMark: {
       width: 52,
       height: 52,
@@ -117,27 +202,5 @@ const useStyles = createThemedStyles((colors) => {
       backgroundColor: colors.brand,
       marginBottom: spacing.sm,
     },
-    field: { gap: spacing.sm },
-    label: { color: colors.ink, ...typography.label, fontWeight: "700" },
-    input: {
-      minHeight: 50,
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: radius.md,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      fontSize: 16,
-      color: colors.ink,
-      backgroundColor: colors.surface,
-    },
-    error: {
-      color: colors.danger,
-      ...typography.bodySmall,
-      fontWeight: "600",
-      borderRadius: radius.md,
-      backgroundColor: colors.dangerSoft,
-      padding: spacing.md,
-    },
-  });
-  return { colors, styles };
-});
+  }),
+}));

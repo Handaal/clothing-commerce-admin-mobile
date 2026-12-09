@@ -1,20 +1,20 @@
 import { useCallback, useState } from "react";
-import { View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useI18n, type MessageKey } from "../i18n";
+import { formatDateTime } from "../i18n/format-date";
 import { formatMoneyMinor } from "../products/display";
-import {
-  Body,
-  Divider,
-  Eyebrow,
-  InfoRow,
-  PrimaryButton,
-  SurfaceRow,
-  Title,
-} from "../ui/components";
+import { ColumnChart, ShareBars } from "../ui/charts";
+import { Body, Eyebrow, SectionHeading, webLift } from "../ui/components";
+import { AppIcon, type AppIconName } from "../ui/Icon";
+import { ChangeChip, KpiGrid, KpiTile } from "../ui/insight";
+import { radius, spacing, typography } from "../ui/theme";
+import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
 import type { ReportingAdapter } from "./adapter";
-import { DEFAULT_REPORT_RANGE } from "./date-range";
+import { DEFAULT_REPORT_RANGE, previousReportRange } from "./date-range";
+import { InsightsOverview } from "./InsightsOverview";
+import { fillDailyTrend } from "./trend-fill";
 import type { CurrencySalesGroup, DashboardReport, ReportDateRange } from "./model";
 import {
   CurrencySelector,
@@ -29,7 +29,17 @@ export interface ReportsDashboardScreenProps {
   adapter: ReportingAdapter | null;
   canRead: boolean;
   onOpen: (
-    report: "sales" | "products" | "inventory" | "returns" | "promotions" | "suppliers",
+    report:
+      | "daily"
+      | "drawer"
+      | "sales"
+      | "products"
+      | "profitability"
+      | "inventory"
+      | "lifecycle"
+      | "returns"
+      | "promotions"
+      | "suppliers",
   ) => void;
   onBack: () => void;
 }
@@ -57,16 +67,22 @@ function DashboardContent({
   const [range, setRange] = useState<ReportDateRange>(DEFAULT_REPORT_RANGE);
   const [currency, setCurrency] = useState<string | undefined>();
   const load = useCallback(() => adapter.getDashboard({ range }), [adapter, range]);
-  const { state, reload } = useAsync(load);
+  const { state, reload } = useAsync(load, { live: true });
+  // The same-length period just before, for the up/down chips. Optional: it never blocks the report.
+  const loadPrevious = useCallback(
+    () => adapter.getDashboard({ range: previousReportRange(range) }).catch(() => null),
+    [adapter, range],
+  );
+  const previous = useAsync(loadPrevious, { live: true });
 
   return (
     <ReportPageFrame title={t("reportDash.title")} onBack={onBack}>
       <DateRangeControls value={range} onChange={setRange} />
-      <Divider />
       <ReportAsyncState
         state={state}
         reload={reload}
         isEmpty={(data) =>
+          data.insights === null &&
           data.currencies.length === 0 &&
           data.topProducts.length === 0 &&
           data.noSalesWithCurrentStock.length === 0
@@ -76,6 +92,8 @@ function DashboardContent({
         {(data) => (
           <DashboardData
             data={data}
+            previous={previous.state.status === "success" ? previous.state.data : null}
+            range={range}
             selectedCurrency={currency}
             onCurrencyChange={setCurrency}
             onOpen={onOpen}
@@ -86,26 +104,38 @@ function DashboardContent({
   );
 }
 
+type ReportKey = Parameters<ReportsDashboardScreenProps["onOpen"]>[0];
+
+const REPORT_TILES: readonly { key: ReportKey; nameKey: MessageKey; icon: AppIconName }[] = [
+  { key: "daily", nameKey: "reportName.daily", icon: "calendar-today" },
+  { key: "drawer", nameKey: "reportName.drawer", icon: "cash-register" },
+  { key: "sales", nameKey: "reportName.sales", icon: "chart-line" },
+  { key: "products", nameKey: "reportName.products", icon: "hanger" },
+  { key: "profitability", nameKey: "reportName.profitability", icon: "cash-plus" },
+  { key: "inventory", nameKey: "reportName.inventory", icon: "warehouse" },
+  { key: "lifecycle", nameKey: "reportName.lifecycle", icon: "timeline-text-outline" },
+  { key: "returns", nameKey: "reportName.returns", icon: "keyboard-return" },
+  { key: "promotions", nameKey: "reportName.promotions", icon: "ticket-percent-outline" },
+  { key: "suppliers", nameKey: "reportName.suppliers", icon: "truck-outline" },
+];
+
 function DashboardData({
   data,
+  previous,
+  range,
   selectedCurrency,
   onCurrencyChange,
   onOpen,
 }: {
   data: DashboardReport;
+  previous: DashboardReport | null;
+  range: ReportDateRange;
   selectedCurrency?: string;
   onCurrencyChange: (currency: string | undefined) => void;
   onOpen: ReportsDashboardScreenProps["onOpen"];
 }) {
   const { t } = useI18n();
-  const reportNameKey: Record<Parameters<ReportsDashboardScreenProps["onOpen"]>[0], MessageKey> = {
-    sales: "reportName.sales",
-    products: "reportName.products",
-    inventory: "reportName.inventory",
-    returns: "reportName.returns",
-    promotions: "reportName.promotions",
-    suppliers: "reportName.suppliers",
-  };
+  const { styles } = useStyles();
   const groups = selectedCurrency
     ? data.currencies.filter((group) => group.currency === selectedCurrency)
     : data.currencies;
@@ -113,131 +143,231 @@ function DashboardData({
     ? data.topProducts.filter((product) => product.currency === selectedCurrency)
     : data.topProducts;
   return (
-    <View style={{ gap: 14 }}>
+    <View style={styles.stack}>
       <ReportMetaBlock meta={data.meta} />
+      {data.insights ? (
+        <InsightsOverview data={data.insights} payrollNetMinor={data.payrollNetMinor} />
+      ) : null}
       <CurrencySelector
         currencies={data.currencies.map((group) => group.currency)}
         selected={selectedCurrency}
         onChange={onCurrencyChange}
       />
       {groups.map((group) => (
-        <CurrencyDashboard key={group.currency} group={group} />
+        <CurrencyDashboard
+          key={group.currency}
+          group={group}
+          range={range}
+          previous={previous?.currencies.find((entry) => entry.currency === group.currency) ?? null}
+        />
       ))}
 
-      <Divider />
-      <Title>{t("reportDash.topProducts")}</Title>
+      <SectionHeading title={t("reportDash.topProducts")} />
       {products.length === 0 ? <Body>{t("reportDash.noProductSales")}</Body> : null}
-      {products.map((product) => (
-        <SurfaceRow key={`${product.currency}-${product.id}`}>
-          {product.currency ? <Eyebrow>{product.currency}</Eyebrow> : null}
-          <Title>{product.productName}</Title>
-          <InfoRow label={t("reportDash.unitsSold")} value={String(product.unitsSold ?? 0)} />
-          {product.currency !== undefined && product.netMinor !== undefined ? (
-            <InfoRow
-              label={t("reportDash.net")}
-              value={formatMoneyMinor(product.netMinor, product.currency)}
-            />
-          ) : null}
-        </SurfaceRow>
-      ))}
+      {products.length > 0 ? (
+        <ShareBars
+          testID="top-products"
+          rows={products.map((product) => ({
+            key: `${product.currency}-${product.id}`,
+            label: product.productName,
+            value: product.netMinor ?? 0,
+            detail: t("reportDash.piecesShort", { count: product.unitsSold ?? 0 }),
+          }))}
+          formatValue={(value) => formatMoneyMinor(value, products[0]?.currency ?? "EGP")}
+        />
+      ) : null}
 
-      <Divider />
-      <Title>{t("reportDash.stockSummary")}</Title>
-      <InfoRow label={t("reportDash.onHand")} value={String(data.stock.totalOnHand)} />
-      <InfoRow label={t("reportDash.variants")} value={String(data.stock.variantCount)} />
-      <InfoRow
-        label={t("reportDash.inventoryLocations")}
-        value={String(data.stock.locationCount)}
+      <SectionHeading
+        title={t("reportDash.stockSummary")}
+        detail={formatDateTime(data.stock.asOf)}
       />
-      <InfoRow label={t("reportDash.inventoryAsOf")} value={data.stock.asOf} />
+      <KpiGrid>
+        <KpiTile
+          icon="package-variant-closed"
+          label={t("reportDash.onHand")}
+          value={String(data.stock.totalOnHand)}
+        />
+        <KpiTile
+          icon="shape-outline"
+          label={t("reportDash.variants")}
+          value={String(data.stock.variantCount)}
+        />
+      </KpiGrid>
 
-      <Divider />
-      <Title>{t("reportDash.noSalesWithStock")}</Title>
+      <SectionHeading
+        title={t("reportDash.noSalesWithStock")}
+        detail={
+          data.noSalesWithCurrentStock.length > 0
+            ? `${data.noSalesWithCurrentStock.length}${data.noSalesHasMore ? "+" : ""}`
+            : undefined
+        }
+      />
       {data.noSalesWithCurrentStock.length === 0 ? (
         <Body>{t("reportDash.noMatchingProducts")}</Body>
-      ) : null}
-      {data.noSalesWithCurrentStock.map((item) => (
-        <SurfaceRow key={item.id}>
-          <Title>{item.productName}</Title>
-          {item.sku ? <InfoRow label={t("reportDash.variantSku")} value={item.sku} /> : null}
-          <InfoRow label={t("reportDash.currentOnHand")} value={String(item.currentOnHand ?? 0)} />
-        </SurfaceRow>
-      ))}
-
-      <Divider />
-      <Eyebrow>{t("reportDash.detailedReports")}</Eyebrow>
-      {(["sales", "products", "inventory", "returns", "promotions", "suppliers"] as const).map(
-        (report) => (
-          <PrimaryButton
-            key={report}
-            testID={`open-report-${report}`}
-            label={t("reportDash.openReport", { report: t(reportNameKey[report]) })}
-            onPress={() => onOpen(report)}
-          />
-        ),
+      ) : (
+        <View style={styles.compactList}>
+          {data.noSalesWithCurrentStock.map((item) => (
+            <View key={item.id} style={styles.compactRow}>
+              <View style={styles.compactCopy}>
+                <Text numberOfLines={1} style={styles.compactTitle}>
+                  {item.productName}
+                </Text>
+                {item.sku ? (
+                  <Text numberOfLines={1} style={styles.compactDetail}>
+                    {item.sku}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={styles.compactValue}>
+                {t("reportDash.onHandShort", { count: item.currentOnHand ?? 0 })}
+              </Text>
+            </View>
+          ))}
+        </View>
       )}
+
+      <Eyebrow>{t("reportDash.detailedReports")}</Eyebrow>
+      <View style={styles.reportGrid}>
+        {REPORT_TILES.map((report) => (
+          <ReportTile
+            key={report.key}
+            testID={`open-report-${report.key}`}
+            icon={report.icon}
+            label={t(report.nameKey)}
+            onPress={() => onOpen(report.key)}
+          />
+        ))}
+      </View>
     </View>
   );
 }
 
-function CurrencyDashboard({ group }: { group: CurrencySalesGroup }) {
-  const { t } = useI18n();
+function ReportTile({
+  icon,
+  label,
+  onPress,
+  testID,
+}: {
+  icon: AppIconName;
+  label: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  const { styles, colors } = useStyles();
   return (
-    <View testID={`currency-group-${group.currency}`} style={{ gap: 10 }}>
-      <Title>{group.currency}</Title>
-      <View style={{ gap: 8 }}>
-        <InfoRow
-          label={t("reportDash.gross")}
-          value={formatMoneyMinor(group.sales.grossMinor, group.currency)}
-        />
-        <InfoRow
-          label={t("reportDash.discounts")}
-          value={formatMoneyMinor(group.sales.discountMinor, group.currency)}
-        />
-        <InfoRow
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      {...webLift}
+      style={({ pressed }) => [styles.reportTile, pressed && styles.pressed]}
+    >
+      <View style={styles.reportIcon}>
+        <AppIcon name={icon} size={20} color={colors.brand} />
+      </View>
+      <Text numberOfLines={2} style={styles.reportLabel}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function CurrencyDashboard({
+  group,
+  range,
+  previous,
+}: {
+  group: CurrencySalesGroup;
+  range: ReportDateRange;
+  previous: CurrencySalesGroup | null;
+}) {
+  const { t } = useI18n();
+  const { styles } = useStyles();
+  const money = (value: number) => formatMoneyMinor(value, group.currency);
+  const trend = fillDailyTrend(group.trend, range);
+  const chip = (current: number, before: number | null | undefined, invert = false) =>
+    before === undefined || before === null ? undefined : (
+      <ChangeChip current={current} previous={before} invert={invert} />
+    );
+  return (
+    <View testID={`currency-group-${group.currency}`} style={styles.stack}>
+      <SectionHeading
+        title={group.currency}
+        detail={previous ? t("reportDash.vsBefore") : undefined}
+      />
+      <KpiGrid>
+        <KpiTile
+          testID={`kpi-net-${group.currency}`}
+          icon="cash-register"
           label={t("reportDash.net")}
-          value={formatMoneyMinor(group.sales.netMinor, group.currency)}
+          value={money(group.sales.netMinor)}
+          trailing={chip(group.sales.netMinor, previous?.sales.netMinor)}
         />
-        <InfoRow label={t("reportDash.orders")} value={String(group.sales.orders)} />
-        <InfoRow
+        <KpiTile
+          icon="receipt-text-outline"
+          label={t("reportDash.orders")}
+          value={String(group.sales.orders)}
+          trailing={chip(group.sales.orders, previous?.sales.orders)}
+        />
+        <KpiTile
+          icon="basket-outline"
           label={t("reportDash.aov")}
           value={
             group.sales.averageOrderValueMinor === null
               ? t("reportDash.notAvailable")
-              : formatMoneyMinor(group.sales.averageOrderValueMinor, group.currency)
+              : money(group.sales.averageOrderValueMinor)
+          }
+          trailing={
+            group.sales.averageOrderValueMinor === null
+              ? undefined
+              : chip(group.sales.averageOrderValueMinor, previous?.sales.averageOrderValueMinor)
           }
         />
-      </View>
+        <KpiTile
+          icon="tag-outline"
+          label={t("reportDash.gross")}
+          value={money(group.sales.grossMinor)}
+          detail={t("reportDash.discountsShort", { amount: money(group.sales.discountMinor) })}
+        />
+      </KpiGrid>
 
-      <Divider />
-      <Eyebrow>{t("reportDash.returnsSeparate")}</Eyebrow>
-      <InfoRow
-        label={t("reportDash.acceptedReturned")}
-        value={formatMoneyMinor(group.returns.acceptedReturnedMinor, group.currency)}
-      />
-      <InfoRow
-        label={t("reportDash.succeededRefunded")}
-        value={formatMoneyMinor(group.returns.succeededRefundedMinor, group.currency)}
-      />
-      <InfoRow
-        label={t("reportDash.pendingRefunds")}
-        value={formatMoneyMinor(group.returns.pendingRefundMinor, group.currency)}
-      />
-      <InfoRow label={t("reportDash.returnCount")} value={String(group.returns.returnCount)} />
-
-      <Divider />
-      <Title>{t("reportDash.salesTrend")}</Title>
-      {group.trend.map((point) => (
-        <SurfaceRow key={`${group.currency}-${point.fromInclusive}`}>
-          <Title>{point.label}</Title>
-          <InfoRow label={t("reportDash.bucketStarts")} value={point.fromInclusive} />
-          <InfoRow
-            label={t("reportDash.net")}
-            value={formatMoneyMinor(point.netMinor, group.currency)}
+      {trend.length > 1 ? (
+        <>
+          <SectionHeading title={t("reportDash.salesTrend")} />
+          <ColumnChart
+            testID={`trend-${group.currency}`}
+            points={trend.map((point) => ({
+              key: point.fromInclusive,
+              label: point.label,
+              value: point.netMinor,
+            }))}
+            formatValue={money}
+            summary={trend.map((point) => `${point.label}: ${money(point.netMinor)}`).join(", ")}
           />
-          <InfoRow label={t("reportDash.orders")} value={String(point.orders)} />
-        </SurfaceRow>
-      ))}
+        </>
+      ) : null}
+
+      <SectionHeading title={t("reportDash.returnsSeparate")} />
+      <KpiGrid>
+        <KpiTile
+          icon="keyboard-return"
+          label={t("reportDash.returnCount")}
+          value={String(group.returns.returnCount)}
+          detail={money(group.returns.acceptedReturnedMinor)}
+          trailing={chip(group.returns.returnCount, previous?.returns.returnCount, true)}
+        />
+        <KpiTile
+          icon="cash-refund"
+          label={t("reportDash.succeededRefunded")}
+          value={money(group.returns.succeededRefundedMinor)}
+          tone={group.returns.pendingRefundMinor > 0 ? "warning" : "neutral"}
+          detail={
+            group.returns.pendingRefundMinor > 0
+              ? t("reportDash.pendingShort", { amount: money(group.returns.pendingRefundMinor) })
+              : undefined
+          }
+        />
+      </KpiGrid>
 
       <Breakdown
         title={t("reportDash.posVsOnline")}
@@ -263,16 +393,86 @@ function Breakdown({
   currency: string;
 }) {
   const { t } = useI18n();
+  const { styles } = useStyles();
   return (
-    <View style={{ gap: 8 }}>
-      <Title>{title}</Title>
-      {rows.map((row) => (
-        <SurfaceRow key={row.id}>
-          <Title>{row.label}</Title>
-          <InfoRow label={t("reportDash.net")} value={formatMoneyMinor(row.netMinor, currency)} />
-          <InfoRow label={t("reportDash.orders")} value={String(row.orders)} />
-        </SurfaceRow>
-      ))}
+    <View style={styles.stack}>
+      <SectionHeading title={title} />
+      <ShareBars
+        rows={rows.map((row) => ({
+          key: row.id,
+          label: row.label,
+          value: row.netMinor,
+          detail: [
+            t("reportDash.ordersShort", { count: row.orders }),
+            row.itemsSold !== undefined
+              ? t("reportDash.piecesShort", { count: row.itemsSold })
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        }))}
+        formatValue={(value) => formatMoneyMinor(value, currency)}
+      />
     </View>
   );
 }
+
+const useStyles = createThemedStyles((colors) => {
+  const styles = StyleSheet.create({
+    stack: { gap: spacing.md },
+    compactList: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surfaceRaised,
+      overflow: "hidden",
+    },
+    compactRow: {
+      minHeight: 52,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderSoft,
+    },
+    compactCopy: { flex: 1, minWidth: 0, gap: 2 },
+    compactTitle: { color: colors.ink, ...typography.bodySmall, fontWeight: "700" },
+    compactDetail: { color: colors.inkSubtle, ...typography.caption },
+    compactValue: { color: colors.inkMuted, ...typography.caption, fontWeight: "800" },
+    reportGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+    reportTile: {
+      flexGrow: 1,
+      flexBasis: "46%",
+      maxWidth: "48.5%",
+      minWidth: 136,
+      minHeight: 64,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surfaceRaised,
+    },
+    reportIcon: {
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.md,
+      backgroundColor: colors.brandSoft,
+    },
+    reportLabel: {
+      flex: 1,
+      minWidth: 0,
+      color: colors.ink,
+      ...typography.bodySmall,
+      fontWeight: "700",
+    },
+    pressed: { opacity: 0.85 },
+  });
+  return { colors, styles };
+});

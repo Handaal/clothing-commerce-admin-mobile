@@ -19,6 +19,8 @@ import { AppIcon, type AppIconName } from "../ui/Icon";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
+import { cachedRead } from "./signals";
+import { fillDailyTrend } from "../reporting/trend-fill";
 
 interface OwnerOverviewProps {
   adapter: ReportingAdapter;
@@ -39,8 +41,15 @@ export function OwnerOverview({
 }: OwnerOverviewProps) {
   const { styles } = useStyles();
   const { t } = useI18n();
-  const load = useCallback(() => adapter.getDashboard({ range: { preset: "7-days" } }), [adapter]);
-  const { state, reload } = useAsync(load);
+  // Shared with the Today tiles through a short cache, so Home asks the server once.
+  const load = useCallback(
+    () =>
+      cachedRead(adapter, "dashboard-7-days", () =>
+        adapter.getDashboard({ range: { preset: "7-days" } }),
+      ),
+    [adapter],
+  );
+  const { state, reload } = useAsync(load, { live: true });
 
   return (
     <View style={styles.section}>
@@ -127,7 +136,10 @@ function OverviewData({
           </View>
         </View>
 
-        <TrendBars points={primary.trend} currency={primary.currency} />
+        <TrendBars
+          points={fillDailyTrend(primary.trend, { preset: "7-days" })}
+          currency={primary.currency}
+        />
 
         <View style={styles.performanceFooter}>
           {additionalCurrencyCount > 0 ? (
@@ -160,7 +172,8 @@ function OverviewData({
               testID="attention-no-sales"
               icon="hanger"
               title={t("home.noSalesWithStock", {
-                count: data.noSalesWithCurrentStock.length,
+                // Only the first page is read; "10+" says there are more rather than undercounting.
+                count: `${data.noSalesWithCurrentStock.length}${data.noSalesHasMore ? "+" : ""}`,
               })}
               detail={t("home.reviewProductPerformance")}
               onPress={onOpenProductsReport}
@@ -207,7 +220,7 @@ function TrendBars({ points, currency }: { points: TrendPoint[]; currency: strin
                   <View style={[styles.bar, { height }]} />
                 </View>
                 <Text numberOfLines={1} style={styles.barLabel}>
-                  {shortDate(point.label)}
+                  {shortDate(point)}
                 </Text>
               </View>
             );
@@ -253,10 +266,10 @@ function AttentionRow({
   );
 }
 
-function shortDate(value: string): string {
-  const normalized = value.includes("T") ? value.slice(0, value.indexOf("T")) : value;
-  const parts = normalized.split("-");
-  return parts.length === 3 ? `${parts[1]}/${parts[2]}` : value;
+/** A bar label that always fits: the day of the month ("28"), from the bucket's start instant. */
+function shortDate(point: TrendPoint): string {
+  const date = new Date(point.fromInclusive);
+  return Number.isNaN(date.getTime()) ? point.label : String(date.getDate());
 }
 
 const useStyles = createThemedStyles((colors) => {

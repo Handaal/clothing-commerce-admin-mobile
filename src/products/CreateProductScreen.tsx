@@ -206,6 +206,7 @@ function CreateProductForm({
           eyebrow={t("products.eyebrow")}
           title={t("createProduct.createdTitle")}
           icon="check-circle-outline"
+          onBack={onBack}
         />
         <EmptyState
           icon="check-circle-outline"
@@ -224,14 +225,9 @@ function CreateProductForm({
         <Surface tone="accent">
           <PrimaryButton
             testID="open-created-product"
-            label={t("createProduct.manageCta")}
+            label={t("createProduct.stepNext")}
             icon="arrow-right"
             onPress={() => onCreated(created.productId)}
-          />
-          <TextButton
-            label={t("createProduct.backToProducts")}
-            icon="arrow-left"
-            onPress={onBack}
           />
         </Surface>
       </ScrollScreen>

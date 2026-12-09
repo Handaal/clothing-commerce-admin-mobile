@@ -11,6 +11,7 @@ import {
   type StorefrontSettings as SdkStorefrontSettings,
   type TenantCommerceClient,
   type Warehouse,
+  ReceiptDesignSchema,
 } from "@shifted/clothing-commerce-sdk";
 
 import { collectAllPages } from "../commerce/pagination";
@@ -28,6 +29,7 @@ import type {
   InventoryLocationSettingsDraft,
   InventorySettingsOverview,
   ReceiptSettings,
+  ReceiptSettingsDraft,
   RegisterSettings,
   RegisterSettingsDraft,
   SettingsOption,
@@ -77,7 +79,7 @@ export interface SettingsAdapter {
   getCommerce(): Promise<CommerceSettings>;
   updateCommerce(value: CommerceSettings): Promise<CommerceSettings>;
   getReceipt(branchId?: string): Promise<ReceiptSettings>;
-  updateReceipt(value: ReceiptSettings): Promise<ReceiptSettings>;
+  updateReceipt(draft: ReceiptSettingsDraft): Promise<ReceiptSettings>;
   listBrandOptions(): Promise<SettingsOption[]>;
   listBranchOptions(): Promise<SettingsOption[]>;
   listWarehouseOptions(): Promise<SettingsOption[]>;
@@ -402,7 +404,10 @@ export function resolveSettingsAdapter(client: TenantCommerceClient): SettingsAd
         allBrands(),
       ]);
       const storefront = storefronts.items[0];
-      const mappedStorefronts = storefronts.items.map((item) => mapStorefront(item, brands));
+      // The website brand first, so every editor opens the brand customers actually check out under.
+      const mappedStorefronts = storefronts.items
+        .map((item) => mapStorefront(item, brands))
+        .sort((a, b) => Number(b.isWebsiteBrand === true) - Number(a.isWebsiteBrand === true));
       return {
         storefront: storefront
           ? (mappedStorefronts[0] as CommerceSettings["storefront"])
@@ -459,34 +464,15 @@ export function resolveSettingsAdapter(client: TenantCommerceClient): SettingsAd
       ]);
       return mapReceipt(business, branch);
     },
-    async updateReceipt(value) {
-      const business = await mutate("receipt:business", value, (idempotencyKey) =>
+    async updateReceipt(draft) {
+      const business = await mutate("receipt:update", draft, (idempotencyKey) =>
         client.updateBusinessSettings({
-          displayName: value.businessDisplayName,
-          legalName: nullIfBlank(value.legalName),
-          taxIdentifier: nullIfBlank(value.taxIdentifier),
+          receipt: draft.design,
+          taxIdentifier: nullIfBlank(draft.taxIdentifier),
           idempotencyKey,
         }),
       );
-      let branch: Branch | null = null;
-      if (value.branchId) {
-        branch = await mutate("receipt:branch", value, (idempotencyKey) =>
-          client.updateBranch({
-            branchId: value.branchId as string,
-            addressLine1: nullIfBlank(value.branchAddressLine1),
-            addressLine2: nullIfBlank(value.branchAddressLine2),
-            city: nullIfBlank(value.branchCity),
-            region: nullIfBlank(value.branchRegion),
-            postalCode: nullIfBlank(value.branchPostalCode),
-            countryCode: nullIfBlank(value.branchCountryCode),
-            contactEmail: nullIfBlank(value.branchContactEmail),
-            contactPhone: nullIfBlank(value.branchContactPhone),
-            receiptFooter: nullIfBlank(value.footer),
-            idempotencyKey,
-          }),
-        );
-      }
-      return mapReceipt(business, branch);
+      return mapReceipt(business, null);
     },
     async listBrandOptions() {
       return (await allBrands()).map(option);
@@ -709,6 +695,7 @@ function mapStorefront(
     fulfillmentInventoryLocationId: dto.inventoryLocationId,
     currency: dto.currency,
     codEnabled: dto.codEnabled,
+    ...(dto.isWebsiteBrand === undefined ? {} : { isWebsiteBrand: dto.isWebsiteBrand }),
   };
 }
 
@@ -723,20 +710,21 @@ function mapReturns(dto: ReturnSettings): CommerceSettings["returns"] {
 }
 
 function mapReceipt(business: SdkBusinessSettings, branch: Branch | null): ReceiptSettings {
+  const locality = [branch?.city, branch?.region, branch?.postalCode]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(", ");
   return {
-    businessDisplayName: business.displayName,
-    legalName: blankIfNull(business.legalName),
+    design: ReceiptDesignSchema.parse(business.receipt ?? {}),
     taxIdentifier: blankIfNull(business.taxIdentifier),
+    businessName: business.displayName,
     branchId: branch?.id ?? null,
-    branchAddressLine1: blankIfNull(branch?.addressLine1 ?? null),
-    branchAddressLine2: blankIfNull(branch?.addressLine2 ?? null),
-    branchCity: blankIfNull(branch?.city ?? null),
-    branchRegion: blankIfNull(branch?.region ?? null),
-    branchPostalCode: blankIfNull(branch?.postalCode ?? null),
-    branchCountryCode: blankIfNull(branch?.countryCode ?? null),
-    branchContactEmail: blankIfNull(branch?.contactEmail ?? null),
-    branchContactPhone: blankIfNull(branch?.contactPhone ?? null),
-    footer: blankIfNull(branch?.receiptFooter ?? null),
+    branchName: branch?.displayName ?? "",
+    addressLines: [branch?.addressLine1, branch?.addressLine2, locality].flatMap((part) =>
+      part?.trim() ? [part.trim()] : [],
+    ),
+    phone: blankIfNull(branch?.contactPhone ?? null),
+    branchFooter: blankIfNull(branch?.receiptFooter ?? null),
   };
 }
 

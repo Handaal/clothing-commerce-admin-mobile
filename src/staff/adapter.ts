@@ -12,11 +12,9 @@
  *
  * TWO CONTRACT REALITIES shape this mapping:
  *
- * 1. `createStaff` takes ONLY `{ identityId }` — a new membership is created `active` with no assignment.
- *    The Add-Staff workflow therefore runs the real two-step flow (createStaff → assignStaffRole) as two
- *    INDEPENDENT operations so a create success is never lost when the assign step fails: the adapter
- *    exposes {@link StaffAdapter.createStaffMembership} and {@link StaffAdapter.assignRoleScope}
- *    separately, each with its own idempotency key, and the screen orchestrates and recovers between them.
+ * 1. Staff are CREATED outside this adapter (see `AddStaffFlow`): either as staff without a sign-in
+ *    (`createStaffWithoutLogin`) or as a POS sign-in account (`createPosLogin`, username + PIN). No staff
+ *    member ever has an email, so there is no email lookup and no "link an existing account" step.
  *
  * 2. The role and access-scope options come from the CANONICAL server catalogs
  *    (`listAssignableStaffRoles` / `listAssignableStaffScopes`, SDK 0.11.0) — the single source of the
@@ -32,7 +30,6 @@ import { collectAllPages, type CursorPage, DEFAULT_MAX_PAGES } from "../commerce
 import type {
   AssignableStaffRole as SdkAssignableStaffRole,
   AssignableStaffScope as SdkAssignableStaffScope,
-  EligibleIdentity as SdkEligibleIdentity,
   StaffAssignment as SdkStaffAssignment,
   StaffDetail as SdkStaffDetail,
   StaffSummary as SdkStaffSummary,
@@ -43,7 +40,6 @@ import type {
   AccessScopeKind,
   AccessScopeOption,
   AccessScopeSummary,
-  EligibleIdentity,
   MembershipStatusTarget,
   RoleOption,
   RoleScopeAssignmentInput,
@@ -62,24 +58,10 @@ export type StaffListPage = CursorPage<StaffSummary>;
  * is reused on an ambiguous retry so a write is applied at most once. Mutations return the fresh,
  * authoritative {@link StaffDetail} so the screen re-renders from the server, never a locally assumed
  * value. The SDK owns the transport, the tenant header and the `Idempotency-Key` header.
- *
- * IDENTITY DISCOVERY IS EXACT-EMAIL LOOKUP (frozen V1 privacy decision): Add-Staff resolves existing
- * account(s) by an EXACT email, never by browsing/searching the global identity directory. Because a
- * platform `primary_email` is NOT globally unique, the lookup returns 0..N eligible accounts as a list.
- * An EMPTY list is the single neutral "not eligible" result; 2+ requires explicit manager selection.
  */
 export interface StaffAdapter {
   listStaff(query: StaffListQuery): Promise<StaffListPage>;
   getStaff(membershipId: string): Promise<StaffDetail>;
-  findEligibleIdentitiesByEmail(email: string): Promise<EligibleIdentity[]>;
-  /**
-   * Step 1 of Add-Staff: link an existing identity as a membership (no assignment yet — a membership with
-   * zero assignments has zero effective permissions, so this is security-safe on its own). Returned
-   * authoritative detail carries the new `membershipId` the caller then assigns a role+scope to via
-   * {@link assignRoleScope}. Kept SEPARATE from the assign step so a create success is never lost when
-   * the assign step fails and can be recovered without re-creating the membership.
-   */
-  createStaffMembership(identityId: string, idempotencyKey: string): Promise<StaffDetail>;
   updateMembershipStatus(
     membershipId: string,
     status: MembershipStatusTarget,
@@ -103,9 +85,9 @@ export interface StaffAdapter {
 // SDK DTO → local UI-domain model mapping
 // ---------------------------------------------------------------------------------------------------
 
-/** A never-empty display name: the SDK name, else the email, else a neutral placeholder. */
-function displayNameOf(name: string | null, email: string | null): string {
-  return name ?? email ?? "(no name)";
+/** A never-empty display name: the SDK name, else a neutral placeholder. */
+function displayNameOf(name: string | null): string {
+  return name ?? "(no name)";
 }
 
 /**
@@ -176,11 +158,14 @@ function mapAssignment(assignment: SdkStaffAssignment): StaffAssignment {
       id: assignment.roleId,
       label: assignment.roleName,
       ...(assignment.permissionKeys.length > 0
-        ? { permissionSummary: assignment.permissionKeys.join(", ") }
+        ? { permissionKeys: [...assignment.permissionKeys] }
         : {}),
     },
     scope: mapScope(assignment),
-    ...(assignment.isProtectedRole ? { isProtected: true } : {}),
+    // Only Owner is locked (the server refuses it too); the built-in Manager and Cashier can be removed.
+    ...(assignment.isProtectedRole && assignment.roleName.trim().toLowerCase() === "owner"
+      ? { isProtected: true }
+      : {}),
   };
 }
 
@@ -189,22 +174,12 @@ function mapDetail(dto: SdkStaffDetail): StaffDetail {
     membershipId: dto.membershipId,
     identity: {
       identityId: dto.identityId,
-      displayName: displayNameOf(dto.displayName, dto.email),
-      ...(dto.email !== null ? { primaryEmail: dto.email } : {}),
+      displayName: displayNameOf(dto.displayName),
     },
     status: dto.status,
     assignments: dto.assignments.map(mapAssignment),
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
-  };
-}
-
-function mapEligible(dto: SdkEligibleIdentity): EligibleIdentity {
-  return {
-    identityId: dto.identityId,
-    displayName: displayNameOf(dto.displayName, dto.primaryEmail),
-    ...(dto.primaryEmail !== null ? { email: dto.primaryEmail } : {}),
-    identityStatus: dto.status,
   };
 }
 
@@ -217,9 +192,7 @@ function mapRoleOption(role: SdkAssignableStaffRole): RoleOption {
   return {
     id: role.roleId,
     label: role.roleName,
-    ...(role.permissionKeys.length > 0
-      ? { permissionSummary: role.permissionKeys.join(", ") }
-      : {}),
+    ...(role.permissionKeys.length > 0 ? { permissionKeys: [...role.permissionKeys] } : {}),
   };
 }
 
@@ -269,19 +242,6 @@ export function resolveStaffAdapter(client: TenantCommerceClient): StaffAdapter 
 
     async getStaff(membershipId) {
       return mapDetail(await client.getStaffMember(membershipId));
-    },
-
-    async findEligibleIdentitiesByEmail(email) {
-      const response = await client.findEligibleStaffIdentitiesByEmail({ email });
-      return response.items.map(mapEligible);
-    },
-
-    async createStaffMembership(identityId, idempotencyKey) {
-      // Step 1: link the identity as a membership only (no assignment). A membership with zero
-      // assignments has zero effective permissions, so this is security-safe on its own. The screen
-      // then assigns the initial role+scope via `assignRoleScope` under an INDEPENDENT idempotency key,
-      // so a create success is never lost and is never re-created if the assign step fails.
-      return mapDetail(await client.createStaff({ identityId, idempotencyKey }));
     },
 
     async updateMembershipStatus(membershipId, status, idempotencyKey) {
@@ -335,8 +295,7 @@ function mapListItem(dto: SdkStaffSummary): StaffSummary {
   return {
     membershipId: dto.membershipId,
     identityId: dto.identityId,
-    displayName: displayNameOf(dto.displayName, dto.email),
-    ...(dto.email !== null ? { primaryEmail: dto.email } : {}),
+    displayName: displayNameOf(dto.displayName),
     status: dto.status,
     // SDK summaries carry roles but no scopes; the row shows role labels and no scope summary.
     roleSummaries: dto.roles.map((role) => ({ id: role.roleId, label: role.roleName })),

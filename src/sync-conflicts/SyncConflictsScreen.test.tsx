@@ -88,7 +88,8 @@ describe("SyncConflictsScreen (ADR-042 §13.5)", () => {
     const card = await screen.findByTestId("sync-conflict-card");
     expect(card.textContent).toContain("till last saw 1 left · server had 0 left at sync");
     expect(card.textContent).toContain("The sale stands at the price paid");
-    expect(card.textContent).toContain("70000000-0000-4000-8000-000000000001");
+    // Raw order ids are developer detail and stay off the card.
+    expect(card.textContent).not.toContain("70000000-0000-4000-8000-000000000001");
     expect(screen.queryByText(/approve|reject|override|reprice|edit/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /approve|reprice|edit/i })).toBeNull();
   });

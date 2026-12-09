@@ -25,6 +25,7 @@ import {
 } from "../ui/components";
 import type { ClassifiedCommerceError } from "../commerce/errors";
 import { useAsync } from "../ui/useAsync";
+import { DateField } from "../ui/DatePicker";
 import { useMutation } from "../ui/useMutation";
 import type { SupplierAdapter } from "./adapter";
 import {
@@ -44,7 +45,7 @@ import {
 } from "./ledger";
 import { loadAllSupplierPayments, loadAllSupplierPurchases } from "./load";
 import { describeSupplierWriteError } from "./write-errors";
-import { formatDateTime } from "../i18n/format-date";
+import { formatDate, formatDateTime } from "../i18n/format-date";
 
 export interface SupplierLedgerProps {
   adapter: SupplierAdapter;
@@ -170,7 +171,7 @@ function PurchaseRow({
   return (
     <SurfaceRow testID={`supplier-purchase-${purchase.id}`}>
       <SectionHeading
-        title={formatDate(purchase.occurredAt)}
+        title={formatDateTime(purchase.occurredAt)}
         detail={formatMoneyMinor(purchase.totalMinor, purchase.currency)}
       />
       {purchase.supplierReference ? (
@@ -443,7 +444,10 @@ function SupplierPayments(props: SupplierLedgerProps) {
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   <Title>{formatMoneyMinor(payment.amountMinor, payment.currency)}</Title>
                 </View>
-                <InfoRow label={t("supLedger.paymentDate")} value={formatDate(payment.paidAt)} />
+                <InfoRow
+                  label={t("supLedger.paymentDate")}
+                  value={formatDateTime(payment.paidAt)}
+                />
                 {payment.notes ? (
                   <InfoRow label={t("supLedger.notesOptional")} value={payment.notes} />
                 ) : null}
@@ -624,7 +628,7 @@ function ReminderRow({
           <Badge label={t("supLedger.dueSoon")} tone="warning" />
         ) : null}
       </View>
-      <InfoRow label={t("supLedger.reminderDue")} value={reminder.dueDate} />
+      <InfoRow label={t("supLedger.reminderDue")} value={formatDate(reminder.dueDate)} />
       {reminder.amountMinor !== null ? (
         <InfoRow
           label={t("supLedger.reminderAmount")}
@@ -700,16 +704,14 @@ function AddReminderForm({
 
   return (
     <Surface testID="supplier-add-reminder-form">
-      <TextField
+      <DateField
         label={t("supLedger.reminderDue")}
         value={draft.dueDate}
-        onChangeText={(value) => {
+        onChange={(value) => {
           setDraft((d) => ({ ...d, dueDate: value }));
           if (localError) setLocalError(null);
         }}
-        placeholder="2026-10-01"
         testID="supplier-reminder-due"
-        hint={t("supLedger.reminderDueHint")}
       />
       <NumberField
         label={t("supLedger.reminderAmount")}
@@ -792,8 +794,4 @@ function LedgerWriteError({
       }
     />
   );
-}
-
-function formatDate(value: string): string {
-  return formatDateTime(value);
 }

@@ -14,7 +14,7 @@ import {
   tenant,
 } from "../test-support/fixtures";
 import { createMemoryTenantStorage } from "../tenant/storage";
-import { OrdersListScreen } from "./OrdersListScreen";
+import { OrdersListScreen, orderFilterFromParam, type OrderListFilter } from "./OrdersListScreen";
 
 const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
@@ -22,17 +22,13 @@ const mocks = vi.hoisted(() => ({
   listOrders: vi.fn(),
   getOrder: vi.fn(),
   withTenant: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -61,7 +57,7 @@ import { SessionProvider, useSession } from "../session/SessionProvider";
 
 const onOpenOrder = vi.fn();
 
-function Harness() {
+function Harness({ initialFilter }: { initialFilter?: OrderListFilter }) {
   const { state } = useSession();
   if (state.phase !== "ready") return <span data-testid="phase">{state.phase}</span>;
   return (
@@ -70,14 +66,15 @@ function Harness() {
       context={state.context}
       onOpenOrder={onOpenOrder}
       onBack={() => {}}
+      initialFilter={initialFilter}
     />
   );
 }
 
-function renderOrders() {
+function renderOrders(initialFilter?: OrderListFilter) {
   return render(
     <SessionProvider storage={createMemoryTenantStorage()}>
-      <Harness />
+      <Harness initialFilter={initialFilter} />
     </SessionProvider>,
   );
 }
@@ -171,7 +168,7 @@ describe("OrdersListScreen", () => {
 
     expect(await screen.findByText("ORD-1001")).toBeTruthy();
     expect(screen.getByTestId(`order-status-${ORDER_A}`).textContent).toBe("Placed");
-    expect(screen.getByTestId(`order-channel-${ORDER_A}`).textContent).toMatch(/^Online · /);
+    expect(screen.getByTestId(`order-channel-badge-${ORDER_A}`).textContent).toBe("Online");
     expect(screen.getByText("USD 129.95")).toBeTruthy();
     expect(screen.queryByText("Back")).toBeNull();
     expect(screen.getByLabelText("Refresh orders").textContent).toBe("");
@@ -281,7 +278,67 @@ describe("OrdersListScreen", () => {
     renderOrders();
     await screen.findByText("ORD-1001");
     expect(
-      screen.queryByText(/cancel order|ship|pack|pick|refund|return|edit|create|save/i),
+      // "To ship" is a list filter, not an action, so only a bare "Ship" button would count.
+      screen.queryByText(/cancel order|^ship$|pack|pick|refund|return|edit|create|save/i),
     ).toBeNull();
+  });
+
+  it("opens on the Home To-ship list: unshipped website orders, oldest first, with totals", async () => {
+    mocks.listOrders.mockResolvedValue(
+      orderList([
+        orderListItem({
+          id: "o-new",
+          orderNumber: "2003",
+          fulfillmentStatus: "unfulfilled",
+          placedAt: "2026-09-05T10:00:00.000Z",
+        }),
+        orderListItem({
+          id: "o-old",
+          orderNumber: "2001",
+          fulfillmentStatus: "partially_fulfilled",
+          placedAt: "2026-09-01T10:00:00.000Z",
+        }),
+        orderListItem({ id: "o-done", orderNumber: "2002", fulfillmentStatus: "fulfilled" }),
+        orderListItem({ id: "o-pos", orderNumber: "1001", channel: "pos" }),
+      ]),
+    );
+    renderOrders("toShip");
+    await screen.findByText("2001");
+    const rows = screen.getAllByTestId(/^order-row-/).map((row) => row.getAttribute("data-testid"));
+    expect(rows).toEqual(["order-row-o-old", "order-row-o-new"]);
+    expect(screen.getByTestId("order-channel-filter-toShip-count").textContent).toBe("2");
+    expect(screen.getByTestId("orders-summary-toShip").textContent).toContain("USD 259.90");
+    fireEvent.click(screen.getByTestId("order-channel-filter-all"));
+    expect(await screen.findByText("1001")).toBeTruthy();
+  });
+
+  it("opens on today's sales without cancelled orders", async () => {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 30).toISOString();
+    mocks.listOrders.mockResolvedValue(
+      orderList([
+        orderListItem({ id: "o-today", orderNumber: "1005", channel: "pos", placedAt: today }),
+        orderListItem({
+          id: "o-cancel",
+          orderNumber: "1006",
+          status: "cancelled",
+          placedAt: today,
+        }),
+        orderListItem({ id: "o-old", orderNumber: "1001", placedAt: "2026-01-01T10:00:00.000Z" }),
+      ]),
+    );
+    renderOrders("today");
+    await screen.findByText("1005");
+    expect(screen.queryByText("1006")).toBeNull();
+    expect(screen.queryByText("1001")).toBeNull();
+    expect(screen.getByTestId("orders-summary-today").textContent).toContain("USD 129.95");
+  });
+
+  it("maps route views onto list filters", () => {
+    expect(orderFilterFromParam("to-ship")).toBe("toShip");
+    expect(orderFilterFromParam("today")).toBe("today");
+    expect(orderFilterFromParam(["online"])).toBe("online");
+    expect(orderFilterFromParam("nonsense")).toBe("all");
+    expect(orderFilterFromParam(undefined)).toBe("all");
   });
 });

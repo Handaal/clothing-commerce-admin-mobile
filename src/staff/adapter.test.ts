@@ -2,8 +2,6 @@ import type { TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  IDENTITY_A,
-  IDENTITY_B,
   MEMBERSHIP_STAFF_A,
   ROLE_MANAGER,
   ROLE_STOCK,
@@ -13,8 +11,6 @@ import {
   sdkAssignableStaffRolesResponse,
   sdkAssignableStaffScope,
   sdkAssignableStaffScopesResponse,
-  sdkEligibleIdentitiesResponse,
-  sdkEligibleIdentity,
   sdkStaffAssignment,
   sdkStaffDetail,
   sdkStaffListResponse,
@@ -62,8 +58,9 @@ describe("resolveStaffAdapter — SDK 0.11.0 mapping", () => {
     });
     expect(page.pageInfo).toEqual({ nextCursor: "c2", hasMore: true });
     const [row] = page.items;
-    // display name falls back to the email; roles map to summaries; summaries carry no scopes.
-    expect(row.displayName).toBe("only@acme.example");
+    // Staff never show an email: a missing name falls back to a neutral placeholder, not the email.
+    expect(row.displayName).toBe("(no name)");
+    expect(row).not.toHaveProperty("primaryEmail");
     expect(row.roleSummaries).toEqual([{ id: ROLE_MANAGER, label: "Branch Manager" }]);
     expect(row.scopeSummaries).toEqual([]);
   });
@@ -87,6 +84,7 @@ describe("resolveStaffAdapter — SDK 0.11.0 mapping", () => {
               { kind: "inventory_location", id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
             ],
             isProtectedRole: true,
+            roleName: "Owner",
           }),
         ],
       }),
@@ -94,11 +92,23 @@ describe("resolveStaffAdapter — SDK 0.11.0 mapping", () => {
     const detail = await adapterFor({ getStaffMember }).getStaff(MEMBERSHIP_STAFF_A);
     expect(getStaffMember).toHaveBeenCalledWith(MEMBERSHIP_STAFF_A);
     const [assignment] = detail.assignments;
-    expect(assignment.role.label).toBe("Branch Manager");
+    expect(assignment.role.label).toBe("Owner");
     expect(assignment.scope.label).toBe("Downtown Branch");
     expect(assignment.scope.kind).toBe("branch");
     expect(assignment.scope.targets).toEqual(["Branch", "Inventory location"]);
     expect(assignment.isProtected).toBe(true);
+  });
+
+  it("locks only the Owner role: the built-in Manager and Cashier can be removed", async () => {
+    const getStaffMember = vi.fn().mockResolvedValue(
+      sdkStaffDetail({
+        assignments: ["Owner", "Manager", "Cashier"].map((roleName) =>
+          sdkStaffAssignment({ roleName, isProtectedRole: true }),
+        ),
+      }),
+    );
+    const detail = await adapterFor({ getStaffMember }).getStaff(MEMBERSHIP_STAFF_A);
+    expect(detail.assignments.map((a) => a.isProtected === true)).toEqual([true, false, false]);
   });
 
   it("maps a tenant-mode scope to a tenant-wide scope with no target lines", async () => {
@@ -112,57 +122,6 @@ describe("resolveStaffAdapter — SDK 0.11.0 mapping", () => {
     const detail = await adapterFor({ getStaffMember }).getStaff(MEMBERSHIP_STAFF_A);
     expect(detail.assignments[0].scope.kind).toBe("tenant");
     expect(detail.assignments[0].scope.targets).toEqual([]);
-  });
-
-  it("maps the exact-email eligible lookup to a 0..N list (no directory browse)", async () => {
-    const findEligibleStaffIdentitiesByEmail = vi
-      .fn()
-      .mockResolvedValue(
-        sdkEligibleIdentitiesResponse([
-          sdkEligibleIdentity({ identityId: IDENTITY_B, displayName: "Omar Fathy" }),
-          sdkEligibleIdentity({ identityId: IDENTITY_A, displayName: null, primaryEmail: null }),
-        ]),
-      );
-    const identities = await adapterFor({
-      findEligibleStaffIdentitiesByEmail,
-    }).findEligibleIdentitiesByEmail("omar@acme.example");
-    expect(findEligibleStaffIdentitiesByEmail).toHaveBeenCalledWith({ email: "omar@acme.example" });
-    expect(identities).toHaveLength(2);
-    expect(identities[0]).toEqual({
-      identityId: IDENTITY_B,
-      displayName: "Omar Fathy",
-      email: "omar@acme.example",
-      identityStatus: "active",
-    });
-    // A null name and null email fall back to a neutral placeholder, never a fabricated value.
-    expect(identities[1].displayName).toBe("(no name)");
-    expect(identities[1].email).toBeUndefined();
-  });
-
-  it("returns an empty list for a zero-result lookup (the neutral not-eligible state)", async () => {
-    const findEligibleStaffIdentitiesByEmail = vi
-      .fn()
-      .mockResolvedValue(sdkEligibleIdentitiesResponse([]));
-    const identities = await adapterFor({
-      findEligibleStaffIdentitiesByEmail,
-    }).findEligibleIdentitiesByEmail("missing@acme.example");
-    expect(identities).toEqual([]);
-  });
-
-  it("creates a membership from an identity as step 1 only (no assignment, its own key)", async () => {
-    // Add-Staff is two INDEPENDENT operations now: the adapter creates the membership on its own so a
-    // create success is never lost if the later assign step fails, and is never re-created on recovery.
-    const createStaff = vi.fn().mockResolvedValue(sdkStaffDetail({ assignments: [] }));
-    const assignStaffRole = vi.fn().mockResolvedValue(sdkStaffDetail());
-    const detail = await adapterFor({ createStaff, assignStaffRole }).createStaffMembership(
-      IDENTITY_B,
-      "K1",
-    );
-    expect(createStaff).toHaveBeenCalledWith({ identityId: IDENTITY_B, idempotencyKey: "K1" });
-    // The create step does NOT assign anything — the screen drives assignRoleScope separately.
-    expect(assignStaffRole).not.toHaveBeenCalled();
-    expect(detail.membershipId).toBe(MEMBERSHIP_STAFF_A);
-    expect(detail.assignments).toHaveLength(0);
   });
 
   it("maps lifecycle, assign and unassign onto the SDK write inputs (idempotency key carried through)", async () => {
@@ -212,7 +171,11 @@ describe("resolveStaffAdapter — SDK 0.11.0 mapping", () => {
     const roles = await adapterFor({ listAssignableStaffRoles }).listAssignableRoles();
     expect(listAssignableStaffRoles).toHaveBeenCalledWith({});
     expect(roles).toEqual([
-      { id: ROLE_MANAGER, label: "Branch Manager", permissionSummary: "catalog.read, orders.read" },
+      {
+        id: ROLE_MANAGER,
+        label: "Branch Manager",
+        permissionKeys: ["catalog.read", "orders.read"],
+      },
       // A permissionless role still appears; with no keys it carries no permission summary.
       { id: ROLE_STOCK, label: "Stock Clerk" },
     ]);

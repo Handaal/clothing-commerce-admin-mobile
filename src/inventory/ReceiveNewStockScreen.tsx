@@ -43,6 +43,9 @@ import { useInventoryJournal } from "./useInventoryJournal";
 import { describeInventoryWriteError } from "./write-errors";
 
 export interface ReceiveNewStockScreenProps {
+  currency?: string;
+  /** Starts in this location rather than the first one. */
+  initialLocationId?: string;
   tenantId: string;
   context: MeContextResponse;
   onDone: () => void;
@@ -51,7 +54,7 @@ export interface ReceiveNewStockScreenProps {
   client?: NewStockClient &
     Pick<
       TenantCommerceClient,
-      "listCollections" | "createCollection" | "setCollectionStatus" | "createBrand"
+      "listCategories" | "createCategory" | "setCategoryStatus" | "createBrand"
     >;
   generateIdempotencyKey?: IdempotencyKeyFactory;
 }
@@ -61,6 +64,20 @@ interface Option {
   name: string;
 }
 
+interface CategoryOption extends Option {
+  parentId: string | null;
+  /** "Men › Denim" */
+  label: string;
+}
+
+function categorySlug(label: string, suffix: string): string {
+  const base = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${base || "category"}-${suffix}`;
+}
+
 /**
  * Receive new stock — the POS "Add product" desk on mobile. One form creates the item, its sizes with
  * their opening quantities, price, cost, category and optional online listing.
@@ -68,6 +85,7 @@ interface Option {
 export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   const { styles } = useStyles();
   const { tenantId, context, onDone, onBack } = props;
+  const currency = props.currency ?? OPERATING_CURRENCY;
   const { t } = useI18n();
   const toast = useToast();
   const { getTenantClient } = useSession();
@@ -91,21 +109,32 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   const [newBrand, setNewBrand] = useState("");
   const [addingBrand, setAddingBrand] = useState(false);
 
-  // ── Categories (collections) ────────────────────────────────────────────────────────────────────
-  const [categories, setCategories] = useState<Option[]>([]);
+  // ── Categories → optional subcategory (the catalogue category tree, like the POS) ─────────────
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [categoryId, setCategoryId] = useState<string>("");
+  const [subcategoryId, setSubcategoryId] = useState<string>("");
   const [newCategory, setNewCategory] = useState("");
+  const [newSubcategory, setNewSubcategory] = useState("");
   const [addingCategory, setAddingCategory] = useState(false);
   useEffect(() => {
     let active = true;
     client
-      .listCollections()
+      .listCategories()
       .then((response) => {
         if (!active) return;
+        const live = response.categories.filter((c) => c.status === "active");
+        const byId = new Map(live.map((c) => [c.id, c]));
+        const labelOf = (id: string) => {
+          const parts: string[] = [];
+          let current = byId.get(id);
+          for (let depth = 0; current && depth < 10; depth += 1) {
+            parts.unshift(current.name);
+            current = current.parentId ? byId.get(current.parentId) : undefined;
+          }
+          return parts.join(" › ");
+        };
         setCategories(
-          response.collections
-            .filter((c) => c.status !== "archived")
-            .map((c) => ({ id: c.id, name: c.name })),
+          live.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, label: labelOf(c.id) })),
         );
       })
       // Categories are optional; if they can't load the item can still be received without one.
@@ -120,7 +149,11 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   const [styleCode, setStyleCode] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
-  const [locationId, setLocationId] = useState<string | null>(locationOptions[0]?.value ?? null);
+  const [locationId, setLocationId] = useState<string | null>(
+    locationOptions.find((option) => option.value === props.initialLocationId)?.value ??
+      locationOptions[0]?.value ??
+      null,
+  );
   const [publish, setPublish] = useState(false);
 
   // ── Sizes ───────────────────────────────────────────────────────────────────────────────────────
@@ -204,9 +237,10 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
     }
   }
 
-  async function addCategory() {
-    const label = newCategory.trim();
-    if (!label) return;
+  async function addCategory(kind: "category" | "subcategory") {
+    const label = (kind === "category" ? newCategory : newSubcategory).trim();
+    const parentId = kind === "subcategory" ? categoryId : null;
+    if (!label || (kind === "subcategory" && !parentId)) return;
     setAddingCategory(true);
     setFormError(null);
     try {
@@ -214,26 +248,38 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
         .replace(/[^a-zA-Z0-9]/g, "")
         .slice(-4)
         .toLowerCase();
-      const base = label
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-      const created = await client.createCollection({
+      const created = await client.createCategory({
         idempotencyKey: generate(),
         name: label,
-        slug: `${base || "category"}-${suffix}`,
+        slug: categorySlug(label, suffix),
+        ...(parentId ? { parentId } : {}),
       });
-      // New collections start as drafts; activate so the category can be used straight away.
+      // Make sure it is live so the till and the website group by it straight away.
       if (created.status !== "active") {
-        await client.setCollectionStatus({
+        await client.setCategoryStatus({
           idempotencyKey: generate(),
-          collectionId: created.collectionId,
+          categoryId: created.categoryId,
           status: "active",
         });
       }
-      setCategories((current) => [...current, { id: created.collectionId, name: label }]);
-      setCategoryId(created.collectionId);
-      setNewCategory("");
+      const parent = parentId ? categories.find((c) => c.id === parentId) : undefined;
+      setCategories((current) => [
+        ...current,
+        {
+          id: created.categoryId,
+          name: label,
+          parentId,
+          label: parent ? `${parent.label} › ${label}` : label,
+        },
+      ]);
+      if (kind === "category") {
+        setCategoryId(created.categoryId);
+        setSubcategoryId("");
+        setNewCategory("");
+      } else {
+        setSubcategoryId(created.categoryId);
+        setNewSubcategory("");
+      }
     } catch (error) {
       setFormError(describeCatalogWriteError(classifyCommerceError(error)).message);
     } finally {
@@ -295,12 +341,12 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           brandId,
           name: name.trim(),
           ...(styleCode.trim() ? { styleCode: styleCode.trim() } : {}),
-          currency: OPERATING_CURRENCY,
+          currency,
           priceMinor: priceParsed.amountMinor,
           costMinor: costParsed && costParsed.ok ? costParsed.amountMinor : null,
           inventoryLocationId: locationId ?? "",
           variants: buildVariants(name, styleCode, sizes, parsedQty(standardQty)),
-          categoryId: categoryId || null,
+          categoryId: subcategoryId || categoryId || null,
           publish,
         },
       });
@@ -345,9 +391,22 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   }
 
   const brandOptions: SelectOption[] = brands.map((b) => ({ value: b.id, label: b.name }));
+  // Category: top-level categories and their direct children ("Men › Denim"); subcategory: the
+  // chosen category's own children ("Slim fit"). Both optional.
+  const parentOf = new Map(categories.map((c) => [c.id, c.parentId]));
   const categoryOptions: SelectOption[] = [
     { value: "", label: t("receive.noCategory") },
-    ...categories.map((c) => ({ value: c.id, label: c.name })),
+    ...categories
+      .filter((c) => c.parentId === null || parentOf.get(c.parentId) === null)
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map((c) => ({ value: c.id, label: c.label })),
+  ];
+  const subcategoryOptions: SelectOption[] = [
+    { value: "", label: t("receive.noSubcategory") },
+    ...categories
+      .filter((c) => categoryId !== "" && c.parentId === categoryId)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c) => ({ value: c.id, label: c.name })),
   ];
   // Once the item exists, its details are locked so "Try again" finishes the SAME item.
   const locked = started || busy;
@@ -398,19 +457,48 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           label={t("receive.category")}
           options={categoryOptions}
           selected={categoryId}
-          onSelect={locked ? () => undefined : setCategoryId}
+          onSelect={
+            locked
+              ? () => undefined
+              : (value) => {
+                  setCategoryId(value);
+                  setSubcategoryId("");
+                }
+          }
           testIDPrefix="receive-category"
         />
         {!locked ? (
           <InlineAdd
             value={newCategory}
             onChange={setNewCategory}
-            onAdd={() => void addCategory()}
+            onAdd={() => void addCategory("category")}
             busy={addingCategory}
             placeholder={t("receive.newCategory")}
             label={t("receive.add")}
             testID="receive-new-category"
           />
+        ) : null}
+        {categoryId ? (
+          <>
+            <SelectField
+              label={t("receive.subcategory")}
+              options={subcategoryOptions}
+              selected={subcategoryId}
+              onSelect={locked ? () => undefined : setSubcategoryId}
+              testIDPrefix="receive-subcategory"
+            />
+            {!locked ? (
+              <InlineAdd
+                value={newSubcategory}
+                onChange={setNewSubcategory}
+                onAdd={() => void addCategory("subcategory")}
+                busy={addingCategory}
+                placeholder={t("receive.newSubcategory")}
+                label={t("receive.add")}
+                testID="receive-new-subcategory"
+              />
+            ) : null}
+          </>
         ) : null}
       </FormSection>
 
@@ -418,7 +506,7 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
         <View style={styles.twoCol}>
           <View style={styles.col}>
             <TextField
-              label={t("receive.price", { currency: OPERATING_CURRENCY })}
+              label={t("receive.price", { currency })}
               value={price}
               onChangeText={locked ? () => undefined : setPrice}
               placeholder="0.00"
@@ -428,7 +516,7 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           </View>
           <View style={styles.col}>
             <TextField
-              label={t("receive.cost", { currency: OPERATING_CURRENCY })}
+              label={t("receive.cost", { currency })}
               value={cost}
               onChangeText={locked ? () => undefined : setCost}
               placeholder="0.00"

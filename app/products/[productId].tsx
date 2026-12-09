@@ -5,7 +5,7 @@ import { useSession } from "../../src/session/SessionProvider";
 
 export default function ProductManageRoute() {
   const router = useRouter();
-  const { productId } = useLocalSearchParams<{ productId: string }>();
+  const { productId, step } = useLocalSearchParams<{ productId: string; step?: string }>();
   const { state } = useSession();
 
   if (state.phase !== "ready") {
@@ -19,6 +19,7 @@ export default function ProductManageRoute() {
     <ProductManageScreen
       tenantId={state.tenantId}
       productId={productId}
+      initialSection={step}
       onBack={() => router.back()}
     />
   );

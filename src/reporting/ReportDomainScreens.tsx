@@ -1,9 +1,9 @@
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 
-import { t as translate, useI18n } from "../i18n";
+import { t as translate, useI18n, type MessageKey } from "../i18n";
 import { formatMoneyMinor } from "../products/display";
-import { Body, Divider, Eyebrow, InfoRow, SelectField, SurfaceRow, Title } from "../ui/components";
+import { Body, Divider, InfoRow, SelectField, Title } from "../ui/components";
 import { useAsync } from "../ui/useAsync";
 import type { ReportingAdapter } from "./adapter";
 import { DEFAULT_REPORT_RANGE } from "./date-range";
@@ -14,6 +14,7 @@ import type {
   InventoryReportView,
   ProductRankingRow,
   ProductReportView,
+  ProfitabilityReport,
   PromotionsReport,
   ReportDateRange,
   ReturnsReport,
@@ -29,14 +30,18 @@ import {
   ReportMetaBlock,
   ReportPageFrame,
   ReportingUnavailable,
+  ReportRow,
 } from "./ReportingCommon";
 import { ReportExportAction } from "./ReportExportAction";
+import { formatDateTime, formatDateTimeOr } from "../i18n/format-date";
 
 interface ReportScreenProps {
   adapter: ReportingAdapter | null;
   canRead: boolean;
   onBack: () => void;
   saveExport?: SaveReportExport;
+  /** The period to open on (Home links open the period their numbers came from). Defaults to today. */
+  initialRange?: ReportDateRange;
 }
 
 export function SalesReportScreen(props: ReportScreenProps) {
@@ -64,6 +69,7 @@ function SalesContent({ adapter, onBack }: ReportScreenProps & { adapter: Report
     <ReportPageFrame title={t("rpt.salesTitle")} onBack={onBack}>
       <DateRangeControls value={range} onChange={setRange} />
       <SelectField
+        variant="chips"
         label={t("rpt.view")}
         selected={view}
         onSelect={(value) => setView(value as SalesReportView)}
@@ -119,33 +125,31 @@ function SalesData({
         <CurrencySection key={group.currency} currency={group.currency}>
           {data.view === "trend"
             ? group.trend.map((point) => (
-                <SurfaceRow key={point.fromInclusive}>
-                  <Title>{point.label}</Title>
-                  <InfoRow label={t("rpt.bucketStarts")} value={point.fromInclusive} />
-                  <InfoRow
-                    label={t("rpt.net")}
-                    value={formatMoneyMinor(point.netMinor, group.currency)}
-                  />
-                  <InfoRow label={t("rpt.orders")} value={String(point.orders)} />
-                </SurfaceRow>
+                <ReportRow
+                  key={point.fromInclusive}
+                  title={point.label}
+                  value={formatMoneyMinor(point.netMinor, group.currency)}
+                  caption={t("rpt.ordersN", { count: point.orders })}
+                />
               ))
             : group.rows.map((row) => (
-                <SurfaceRow key={row.id}>
-                  <Title>{row.label}</Title>
-                  <InfoRow
-                    label={t("rpt.gross")}
-                    value={formatMoneyMinor(row.grossMinor, group.currency)}
-                  />
-                  <InfoRow
-                    label={t("rpt.discount")}
-                    value={formatMoneyMinor(row.discountMinor, group.currency)}
-                  />
-                  <InfoRow
-                    label={t("rpt.net")}
-                    value={formatMoneyMinor(row.netMinor, group.currency)}
-                  />
-                  <InfoRow label={t("rpt.orders")} value={String(row.orders)} />
-                </SurfaceRow>
+                <ReportRow
+                  key={row.id}
+                  title={row.label}
+                  meta={[
+                    t("rpt.grossShort", {
+                      amount: formatMoneyMinor(row.grossMinor, group.currency),
+                    }),
+                    row.discountMinor > 0
+                      ? t("rpt.discountShort", {
+                          amount: formatMoneyMinor(row.discountMinor, group.currency),
+                        })
+                      : null,
+                    row.itemsSold !== undefined ? t("rpt.piecesN", { count: row.itemsSold }) : null,
+                  ]}
+                  value={formatMoneyMinor(row.netMinor, group.currency)}
+                  caption={t("rpt.ordersN", { count: row.orders })}
+                />
               ))}
         </CurrencySection>
       ))}
@@ -170,7 +174,12 @@ function salesViewTitle(view: SalesReportView): string {
   }
 }
 
-export function ProductsReportScreen(props: ReportScreenProps) {
+export interface ProductsReportScreenProps extends ReportScreenProps {
+  /** "no_sales_with_current_stock" opens the items that did not sell (Home "Needs attention"). */
+  initialView?: ProductReportView;
+}
+
+export function ProductsReportScreen(props: ProductsReportScreenProps) {
   const { t } = useI18n();
   if (!props.canRead || !props.adapter) {
     return (
@@ -188,11 +197,13 @@ function ProductsContent({
   adapter,
   onBack,
   saveExport,
-}: ReportScreenProps & { adapter: ReportingAdapter }) {
+  initialRange,
+  initialView,
+}: ProductsReportScreenProps & { adapter: ReportingAdapter }) {
   const { t } = useI18n();
-  const [range, setRange] = useState<ReportDateRange>(DEFAULT_REPORT_RANGE);
+  const [range, setRange] = useState<ReportDateRange>(initialRange ?? DEFAULT_REPORT_RANGE);
   const [ranking, setRanking] = useState<"product" | "variant">("product");
-  const [view, setView] = useState<ProductReportView>("sales");
+  const [view, setView] = useState<ProductReportView>(initialView ?? "sales");
   const pager = useCursorPager();
   const load = useCallback(
     () => adapter.getProductSales({ range, cursor: pager.cursor }, ranking, view),
@@ -203,6 +214,7 @@ function ProductsContent({
     <ReportPageFrame title={t("rpt.productsTitle")} onBack={onBack}>
       <DateRangeControls value={range} onChange={(next) => changeAndReset(next, setRange, pager)} />
       <SelectField
+        variant="chips"
         label={t("rpt.ranking")}
         selected={ranking}
         onSelect={(value) => changeAndReset(value as "product" | "variant", setRanking, pager)}
@@ -213,6 +225,7 @@ function ProductsContent({
         ]}
       />
       <SelectField
+        variant="chips"
         label={t("rpt.dataset")}
         selected={view}
         onSelect={(value) => changeAndReset(value as ProductReportView, setView, pager)}
@@ -263,33 +276,24 @@ function ProductsContent({
 function ProductRanking({ row }: { row: ProductRankingRow }) {
   const { t } = useI18n();
   return (
-    <SurfaceRow>
-      {row.currency ? <Eyebrow>{row.currency}</Eyebrow> : null}
-      <Title>{row.productName}</Title>
-      {row.variantId ? <InfoRow label={t("rpt.variant")} value={row.variantId} /> : null}
-      {row.sku ? <InfoRow label={t("rpt.sku")} value={row.sku} /> : null}
-      {row.currentOnHand !== undefined ? (
-        <>
-          <InfoRow label={t("rpt.currentOnHand")} value={String(row.currentOnHand)} />
-          <Body>{t("rpt.noSalesWithStock")}</Body>
-        </>
-      ) : null}
-      {row.unitsSold !== undefined ? (
-        <InfoRow label={t("rpt.unitsSold")} value={String(row.unitsSold)} />
-      ) : null}
-      {row.currency && row.grossMinor !== undefined ? (
-        <InfoRow label={t("rpt.gross")} value={formatMoneyMinor(row.grossMinor, row.currency)} />
-      ) : null}
-      {row.currency && row.discountMinor !== undefined ? (
-        <InfoRow
-          label={t("rpt.discount")}
-          value={formatMoneyMinor(row.discountMinor, row.currency)}
-        />
-      ) : null}
-      {row.currency && row.netMinor !== undefined ? (
-        <InfoRow label={t("rpt.net")} value={formatMoneyMinor(row.netMinor, row.currency)} />
-      ) : null}
-    </SurfaceRow>
+    <ReportRow
+      title={row.productName}
+      meta={[
+        row.sku,
+        row.currentOnHand !== undefined ? t("rpt.noSalesWithStock") : null,
+        row.currency && row.discountMinor
+          ? t("rpt.discountShort", { amount: formatMoneyMinor(row.discountMinor, row.currency) })
+          : null,
+      ]}
+      value={
+        row.currentOnHand !== undefined
+          ? t("rpt.onHandN", { count: row.currentOnHand })
+          : row.currency && row.netMinor !== undefined
+            ? formatMoneyMinor(row.netMinor, row.currency)
+            : undefined
+      }
+      caption={row.unitsSold !== undefined ? t("rpt.piecesN", { count: row.unitsSold }) : undefined}
+    />
   );
 }
 
@@ -325,6 +329,7 @@ function InventoryContent({
     <ReportPageFrame title={t("rpt.inventoryTitle")} onBack={onBack}>
       <DateRangeControls value={range} onChange={(next) => changeAndReset(next, setRange, pager)} />
       <SelectField
+        variant="chips"
         label={t("rpt.view")}
         selected={view}
         onSelect={(value) => changeAndReset(value as InventoryReportView, setView, pager)}
@@ -362,7 +367,9 @@ function InventoryData({ data, pager }: { data: InventoryReport; pager: CursorPa
   return (
     <View style={{ gap: 12 }}>
       {data.meta ? <ReportMetaBlock meta={data.meta} /> : null}
-      {data.asOf ? <InfoRow label={t("rpt.balancesAsOf")} value={data.asOf} /> : null}
+      {data.asOf ? (
+        <InfoRow label={t("rpt.balancesAsOf")} value={formatDateTime(data.asOf)} />
+      ) : null}
       <Title>{inventoryViewTitle(data.view)}</Title>
       {data.items.items.map((row) => (
         <InventoryRow key={row.id} row={row} />
@@ -380,35 +387,36 @@ function InventoryData({ data, pager }: { data: InventoryReport; pager: CursorPa
 function InventoryRow({ row }: { row: InventoryReportRow }) {
   const { t } = useI18n();
   return (
-    <SurfaceRow>
-      {row.operationType ? <Eyebrow>{row.operationType}</Eyebrow> : null}
-      <Title>{row.productName ?? row.supplierName ?? t("rpt.inventoryOperation")}</Title>
-      {row.variantId ? <InfoRow label={t("rpt.variant")} value={row.variantId} /> : null}
-      {row.sku ? <InfoRow label={t("rpt.sku")} value={row.sku} /> : null}
-      {row.inventoryLocationName ? (
-        <InfoRow label={t("rpt.inventoryLocation")} value={row.inventoryLocationName} />
-      ) : null}
-      {row.onHand !== undefined ? (
-        <InfoRow label={t("rpt.onHand")} value={String(row.onHand)} />
-      ) : null}
-      {row.quantityDelta !== undefined ? (
-        <InfoRow label={t("rpt.quantityChange")} value={String(row.quantityDelta)} />
-      ) : null}
-      {row.lineCount !== undefined ? (
-        <InfoRow label={t("rpt.lines")} value={String(row.lineCount)} />
-      ) : null}
-      {row.unitsIn !== undefined ? (
-        <InfoRow label={t("rpt.unitsIn")} value={String(row.unitsIn)} />
-      ) : null}
-      {row.unitsOut !== undefined ? (
-        <InfoRow label={t("rpt.unitsOut")} value={String(row.unitsOut)} />
-      ) : null}
-      {row.actorMembershipId ? (
-        <InfoRow label={t("rpt.actor")} value={row.actorMembershipId} />
-      ) : null}
-      {row.notes ? <InfoRow label={t("rpt.notes")} value={row.notes} /> : null}
-      {row.occurredAt ? <InfoRow label={t("rpt.occurred")} value={row.occurredAt} /> : null}
-    </SurfaceRow>
+    <ReportRow
+      eyebrow={row.operationType ? operationLabel(row.operationType) : undefined}
+      title={row.productName ?? row.supplierName ?? t("rpt.inventoryOperation")}
+      meta={[
+        row.sku,
+        row.inventoryLocationName,
+        row.lineCount !== undefined ? t("rpt.linesN", { count: row.lineCount }) : null,
+        row.unitsIn !== undefined ? t("rpt.inN", { count: row.unitsIn }) : null,
+        row.unitsOut !== undefined ? t("rpt.outN", { count: row.unitsOut }) : null,
+        row.notes,
+        row.occurredAt ? formatDateTime(row.occurredAt) : null,
+      ]}
+      value={
+        row.onHand !== undefined
+          ? String(row.onHand)
+          : row.quantityDelta !== undefined
+            ? `${row.quantityDelta > 0 ? "+" : ""}${row.quantityDelta}`
+            : undefined
+      }
+      tone={
+        row.quantityDelta === undefined
+          ? row.onHand === 0
+            ? "negative"
+            : "neutral"
+          : row.quantityDelta < 0
+            ? "negative"
+            : "positive"
+      }
+      caption={row.onHand !== undefined ? t("rpt.onHandCaption") : undefined}
+    />
   );
 }
 
@@ -438,9 +446,10 @@ function ReturnsContent({
   adapter,
   onBack,
   saveExport,
+  initialRange,
 }: ReportScreenProps & { adapter: ReportingAdapter }) {
   const { t } = useI18n();
-  const [range, setRange] = useState<ReportDateRange>(DEFAULT_REPORT_RANGE);
+  const [range, setRange] = useState<ReportDateRange>(initialRange ?? DEFAULT_REPORT_RANGE);
   const [ranking, setRanking] = useState<"product" | "variant">("product");
   const pager = useCursorPager();
   const load = useCallback(
@@ -452,6 +461,7 @@ function ReturnsContent({
     <ReportPageFrame title={t("rpt.returnsTitle")} onBack={onBack}>
       <DateRangeControls value={range} onChange={(next) => changeAndReset(next, setRange, pager)} />
       <SelectField
+        variant="chips"
         label={t("rpt.ranking")}
         selected={ranking}
         onSelect={(value) => changeAndReset(value as "product" | "variant", setRanking, pager)}
@@ -503,7 +513,11 @@ function ReturnsData({ data, pager }: { data: ReturnsReport; pager: CursorPager 
       ))}
       <Title>{t("rpt.disposition")}</Title>
       {data.dispositions.map((row) => (
-        <InfoRow key={row.disposition} label={row.disposition} value={String(row.returnedUnits)} />
+        <InfoRow
+          key={row.disposition}
+          label={dispositionLabel(row.disposition)}
+          value={String(row.returnedUnits)}
+        />
       ))}
       <Title>
         {t("rpt.returnedRankings", {
@@ -511,17 +525,13 @@ function ReturnsData({ data, pager }: { data: ReturnsReport; pager: CursorPager 
         })}
       </Title>
       {data.products.items.map((row) => (
-        <SurfaceRow key={`${row.currency}-${row.id}`}>
-          <Eyebrow>{row.currency}</Eyebrow>
-          <Title>{row.productName}</Title>
-          {row.variantId ? <InfoRow label={t("rpt.variant")} value={row.variantId} /> : null}
-          {row.sku ? <InfoRow label={t("rpt.sku")} value={row.sku} /> : null}
-          <InfoRow label={t("rpt.returnedUnits")} value={String(row.returnedUnits)} />
-          <InfoRow
-            label={t("rpt.acceptedValue")}
-            value={formatMoneyMinor(row.acceptedReturnedMinor, row.currency)}
-          />
-        </SurfaceRow>
+        <ReportRow
+          key={`${row.currency}-${row.id}`}
+          title={row.productName}
+          meta={[row.sku]}
+          value={formatMoneyMinor(row.acceptedReturnedMinor, row.currency)}
+          caption={t("rpt.piecesN", { count: row.returnedUnits })}
+        />
       ))}
       <PaginationControls
         canPrevious={pager.canPrevious}
@@ -573,22 +583,18 @@ function PromotionsData({ data }: { data: PromotionsReport }) {
     <View style={{ gap: 12 }}>
       <ReportMetaBlock meta={data.meta} />
       {data.promotions.map((row) => (
-        <SurfaceRow key={`${row.currency}-${row.id}`}>
-          <Eyebrow>{row.currency}</Eyebrow>
-          <Title>{row.promotionName}</Title>
-          <InfoRow label={t("rpt.redemptions")} value={String(row.redemptions)} />
-          <InfoRow
-            label={t("rpt.discountAmount")}
-            value={formatMoneyMinor(row.discountMinor, row.currency)}
-          />
-          <InfoRow label={t("rpt.associatedOrders")} value={String(row.associatedOrders)} />
-          <InfoRow
-            label={t("rpt.grossSales")}
-            value={formatMoneyMinor(row.grossMinor, row.currency)}
-          />
-          <InfoRow label={t("rpt.netSales")} value={formatMoneyMinor(row.netMinor, row.currency)} />
-          <InfoRow label={t("rpt.cancelledOrders")} value={String(row.cancelledOrders)} />
-        </SurfaceRow>
+        <ReportRow
+          key={`${row.currency}-${row.id}`}
+          title={row.promotionName}
+          meta={[
+            t("rpt.usesN", { count: row.redemptions }),
+            t("rpt.ordersN", { count: row.associatedOrders }),
+            row.cancelledOrders > 0 ? t("rpt.cancelledN", { count: row.cancelledOrders }) : null,
+            t("rpt.netShort", { amount: formatMoneyMinor(row.netMinor, row.currency) }),
+          ]}
+          value={formatMoneyMinor(row.discountMinor, row.currency)}
+          caption={t("rpt.discountCaption")}
+        />
       ))}
     </View>
   );
@@ -648,15 +654,17 @@ function SuppliersData({ data, pager }: { data: SuppliersReport; pager: CursorPa
     <View style={{ gap: 12 }}>
       <ReportMetaBlock meta={data.meta} />
       {data.suppliers.items.map((row) => (
-        <SurfaceRow key={row.id}>
-          <Title>{row.supplierName}</Title>
-          <InfoRow label={t("rpt.receiptCount")} value={String(row.receiptCount)} />
-          <InfoRow label={t("rpt.unitsReceived")} value={String(row.unitsReceived)} />
-          <InfoRow
-            label={t("rpt.lastReceipt")}
-            value={row.lastReceiptAt ?? t("rpt.noReceiptDate")}
-          />
-        </SurfaceRow>
+        <ReportRow
+          key={row.id}
+          title={row.supplierName}
+          meta={[
+            t("rpt.receiptsN", { count: row.receiptCount }),
+            t("rpt.lastShort", {
+              date: formatDateTimeOr(row.lastReceiptAt, t("rpt.noReceiptDate")),
+            }),
+          ]}
+          value={t("rpt.piecesN", { count: row.unitsReceived })}
+        />
       ))}
       <PaginationControls
         canPrevious={pager.canPrevious}
@@ -668,10 +676,96 @@ function SuppliersData({ data, pager }: { data: SuppliersReport; pager: CursorPa
   );
 }
 
+export function ProfitabilityReportScreen(props: ReportScreenProps) {
+  const { t } = useI18n();
+  if (!props.canRead || !props.adapter) {
+    return (
+      <ReportingUnavailable
+        title={t("rpt.profitabilityTitle")}
+        canRead={props.canRead}
+        onBack={props.onBack}
+      />
+    );
+  }
+  return <ProfitabilityContent {...props} adapter={props.adapter} />;
+}
+
+function ProfitabilityContent({
+  adapter,
+  onBack,
+}: ReportScreenProps & { adapter: ReportingAdapter }) {
+  const { t } = useI18n();
+  const pager = useCursorPager();
+  const load = useCallback(
+    () => adapter.getProfitability({ cursor: pager.cursor }),
+    [adapter, pager.cursor],
+  );
+  const { state, reload } = useAsync(load);
+  return (
+    <ReportPageFrame title={t("rpt.profitabilityTitle")} onBack={onBack}>
+      <Body>{t("rpt.profitabilityHint")}</Body>
+      <ReportAsyncState
+        state={state}
+        reload={reload}
+        isEmpty={(data) => data.items.items.length === 0}
+        emptyMessage={t("rpt.emptyProfitability")}
+      >
+        {(data) => <ProfitabilityData data={data} pager={pager} />}
+      </ReportAsyncState>
+    </ReportPageFrame>
+  );
+}
+
+/** Margin from basis points: 2917 → "29.2%". */
+function formatMarginBasisPoints(basisPoints: number): string {
+  return `${(basisPoints / 100).toFixed(1)}%`;
+}
+
+function ProfitabilityData({ data, pager }: { data: ProfitabilityReport; pager: CursorPager }) {
+  const { t } = useI18n();
+  return (
+    <View style={{ gap: 12 }}>
+      {data.items.items.map((row) => (
+        <ReportRow
+          key={row.id}
+          title={row.variantName ? `${row.productName} · ${row.variantName}` : row.productName}
+          meta={[
+            row.sku,
+            t("rpt.priceShort", { amount: formatMoneyMinor(row.sellingPriceMinor, row.currency) }),
+            row.unitCostMinor === null
+              ? t("rpt.noCost")
+              : t("rpt.costShort", { amount: formatMoneyMinor(row.unitCostMinor, row.currency) }),
+          ]}
+          value={
+            row.marginBasisPoints === null ? "—" : formatMarginBasisPoints(row.marginBasisPoints)
+          }
+          tone={
+            row.marginBasisPoints === null
+              ? "muted"
+              : row.marginBasisPoints < 0
+                ? "negative"
+                : "positive"
+          }
+          caption={
+            row.profitMinor === null
+              ? undefined
+              : t("rpt.profitShort", { amount: formatMoneyMinor(row.profitMinor, row.currency) })
+          }
+        />
+      ))}
+      <PaginationControls
+        canPrevious={pager.canPrevious}
+        canNext={data.items.nextCursor !== null}
+        onPrevious={pager.previous}
+        onNext={() => pager.next(data.items.nextCursor)}
+      />
+    </View>
+  );
+}
+
 function CurrencySection({ currency, children }: { currency: string; children: React.ReactNode }) {
   return (
     <View testID={`currency-group-${currency}`} style={{ gap: 8 }}>
-      <Title>{currency}</Title>
       {children}
     </View>
   );
@@ -701,4 +795,26 @@ function useCursorPager(): CursorPager {
 function changeAndReset<T>(value: T, change: (value: T) => void, pager: CursorPager) {
   pager.reset();
   change(value);
+}
+
+const OPERATION_LABEL: Record<string, MessageKey> = {
+  opening: "rpt.op.opening",
+  adjustment: "rpt.op.adjustment",
+  correction: "rpt.op.correction",
+  receipt: "rpt.op.receipt",
+  sale: "rpt.op.sale",
+  return: "rpt.op.return",
+  transfer: "rpt.op.transfer",
+  issue: "rpt.op.issue",
+};
+
+/** Stock operation codes in plain words ("receipt" → "Stock received"). */
+function operationLabel(type: string): string {
+  return translate(OPERATION_LABEL[type] ?? "rpt.op.other");
+}
+
+function dispositionLabel(disposition: string): string {
+  if (disposition === "restock") return translate("rpt.disposition.restock");
+  if (disposition === "non_restock") return translate("rpt.disposition.nonRestock");
+  return translate("rpt.disposition.other");
 }

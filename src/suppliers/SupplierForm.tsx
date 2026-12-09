@@ -165,7 +165,6 @@ export function SupplierForm({
           icon="arrow-right"
           onPress={() => onSaved(saved)}
         />
-        <TextButton label={t("supplierForm.backToSuppliers")} onPress={onBack} />
       </ScrollScreen>
     );
   }

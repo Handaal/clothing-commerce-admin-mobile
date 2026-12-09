@@ -96,7 +96,7 @@ function PromotionsListContent({
   const { promotionStyles } = useStyles();
   const { t } = useI18n();
   const load = useCallback(() => loadAllPromotions(client), [client]);
-  const { state, reload, refresh, refreshing } = useAsync<PromotionSummary[]>(load);
+  const { state, reload, refresh, refreshing } = useAsync<PromotionSummary[]>(load, { live: true });
   const activeCount = useMemo(
     () =>
       state.status === "success"

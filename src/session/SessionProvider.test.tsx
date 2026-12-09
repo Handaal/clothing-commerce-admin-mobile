@@ -20,27 +20,10 @@ const mocks = vi.hoisted(() => ({
   getMyTenants: vi.fn(),
   getContext: vi.fn(),
   constructClient: vi.fn(),
-  signOut: vi.fn(async () => {}),
-  // Mutable Clerk snapshot the mocked `useAuth` reads from each render.
-  auth: {
-    current: {
-      isLoaded: true,
-      isSignedIn: true,
-      userId: "user_1" as string | null,
-      sessionId: "sess_1" as string | null,
-    },
-  },
-  // Counts how many distinct `getToken` identities `useAuth` has handed out.
-  getTokenIdentities: { count: 0 },
-}));
-
-// Reproduce the real defect: @clerk/expo's `useAuth` returns a BRAND-NEW `getToken` every render.
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => {
-    mocks.getTokenIdentities.count += 1;
-    const getToken = () => Promise.resolve("test-token");
-    return { ...mocks.auth.current, getToken, signOut: mocks.signOut };
-  },
+  login: vi.fn(),
+  logout: vi.fn(async () => ({ ok: true })),
+  createBusiness: vi.fn(),
+  createRecoveryCode: vi.fn(),
 }));
 
 // The Commerce client factory returns a fresh object each call (so we can count constructions) but
@@ -50,7 +33,13 @@ vi.mock("../commerce/client", () => ({
     mocks.constructClient(opts);
     return {
       getMyTenants: mocks.getMyTenants,
-      withTenant: () => ({ getContext: mocks.getContext }),
+      login: mocks.login,
+      logout: mocks.logout,
+      createBusiness: mocks.createBusiness,
+      withTenant: () => ({
+        getContext: mocks.getContext,
+        createRecoveryCode: mocks.createRecoveryCode,
+      }),
     };
   },
 }));
@@ -72,11 +61,34 @@ vi.mock("../tenant/secure-storage", () => ({
   },
 }));
 
+// Tests inject where the sign-in is kept; the device store needs native modules.
+vi.mock("../auth/session-store", () => ({ createDeviceSessionStore: vi.fn() }));
+
 // Imported after the mocks are registered.
 import { SessionProvider, useSession } from "./SessionProvider";
 
+let session: ReturnType<typeof useSession>;
+let saved: string | null;
+const sessionStore = {
+  read: async () => saved,
+  write: async (token: string) => {
+    saved = token;
+  },
+  clear: async () => {
+    saved = null;
+  },
+};
+/** What the real client factory receives: where tokens come from, and what to do when one is refused. */
+const clientOptions = () =>
+  mocks.constructClient.mock.calls[0]![0] as {
+    getToken: () => Promise<string | null>;
+    onUnauthorized: (authorization: string) => void;
+  };
+
 function Probe() {
-  const { state } = useSession();
+  // eslint-disable-next-line react-hooks/globals -- the tests drive the session through its public value
+  session = useSession();
+  const { state } = session;
   const count =
     state.phase === "choosing" || state.phase === "loading-context" || state.phase === "ready"
       ? `:${state.tenants.length}`
@@ -88,7 +100,7 @@ function renderProvider(storage: TenantStorage) {
   // A fresh element every time: passing the identical element reference makes React bail out of
   // re-rendering, which would hide auth-change driven effects.
   const element = () => (
-    <SessionProvider storage={storage}>
+    <SessionProvider storage={storage} sessionStore={sessionStore}>
       <Probe />
     </SessionProvider>
   );
@@ -102,8 +114,8 @@ const flush = () => act(async () => {});
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getTokenIdentities.count = 0;
-  mocks.auth.current = { isLoaded: true, isSignedIn: true, userId: "user_1", sessionId: "sess_1" };
+  saved = "test-token";
+  mocks.login.mockResolvedValue({ accessToken: "new-token", account: { tenantId: TENANT_A } });
   mocks.getMyTenants.mockResolvedValue([tenant(TENANT_A, "Acme", MEMBERSHIP_A)]);
   mocks.getContext.mockResolvedValue(meContext(TENANT_A));
 });
@@ -116,11 +128,9 @@ describe("SessionProvider authenticated bootstrap stability", () => {
 
     await waitFor(() => expect(phase()).toBe("ready:1"));
 
-    // One bootstrap and one client even though several dispatch-driven re-renders occurred and each
-    // one handed out a new `getToken` identity — the loop trigger is gone.
     expect(mocks.getMyTenants).toHaveBeenCalledTimes(1);
     expect(mocks.constructClient).toHaveBeenCalledTimes(1);
-    expect(mocks.getTokenIdentities.count).toBeGreaterThan(1);
+    expect(await clientOptions().getToken()).toBe("test-token");
   });
 
   it("the bootstrap-start dispatch alone does not retrigger the effect", async () => {
@@ -163,29 +173,69 @@ describe("SessionProvider authenticated bootstrap stability", () => {
     expect(mocks.constructClient).toHaveBeenCalledTimes(1);
   });
 
-  it("a session-identity change triggers a fresh bootstrap (client stays stable)", async () => {
-    const storage = createMemoryTenantStorage();
-    const { rerender } = renderProvider(storage);
+  it("no saved sign-in asks for one, and signing in opens the business with the same client", async () => {
+    saved = null;
+    renderProvider(createMemoryTenantStorage());
+    await waitFor(() => expect(phase()).toBe("signed-out"));
+    expect(mocks.getMyTenants).not.toHaveBeenCalled();
+    await act(() => session.signIn({ username: "owner", password: "secret" }));
     await waitFor(() => expect(phase()).toBe("ready:1"));
-    expect(mocks.getMyTenants).toHaveBeenCalledTimes(1);
-
-    mocks.auth.current = { ...mocks.auth.current, sessionId: "sess_2" };
-    rerender();
-
-    await waitFor(() => expect(mocks.getMyTenants).toHaveBeenCalledTimes(2));
-    // The client is reused across sessions — token freshness comes from the ref, not a rebuild.
+    expect(saved).toBe("new-token");
+    expect(await clientOptions().getToken()).toBe("new-token");
     expect(mocks.constructClient).toHaveBeenCalledTimes(1);
   });
 
-  it("signing out (auth flips to signed-out) resets session state", async () => {
-    const storage = createMemoryTenantStorage();
-    const { rerender } = renderProvider(storage);
-    await waitFor(() => expect(phase()).toBe("ready:1"));
-
-    mocks.auth.current = { isLoaded: true, isSignedIn: false, userId: null, sessionId: null };
-    rerender();
-
+  it("a refused sign-in stays signed out and saves nothing", async () => {
+    saved = null;
+    mocks.login.mockRejectedValueOnce(new Error("no"));
+    renderProvider(createMemoryTenantStorage());
     await waitFor(() => expect(phase()).toBe("signed-out"));
+    await act(async () => {
+      await expect(session.signIn({ username: "owner", password: "bad" })).rejects.toThrow();
+    });
+    expect(phase()).toBe("signed-out");
+    expect(saved).toBeNull();
+  });
+
+  it("signing out cancels the session and forgets it, even when the service is unreachable", async () => {
+    mocks.logout.mockRejectedValueOnce(new Error("offline"));
+    renderProvider(createMemoryTenantStorage());
+    await waitFor(() => expect(phase()).toBe("ready:1"));
+    await act(() => session.signOut());
+    expect(mocks.logout).toHaveBeenCalledOnce();
+    expect(phase()).toBe("signed-out");
+    expect(saved).toBeNull();
+    expect(await clientOptions().getToken()).toBeNull();
+  });
+
+  it("an expired session returns to sign-in, but a late answer to an older token does not", async () => {
+    renderProvider(createMemoryTenantStorage());
+    await waitFor(() => expect(phase()).toBe("ready:1"));
+    await act(async () => clientOptions().onUnauthorized("Bearer older-token"));
+    expect(phase()).toBe("ready:1");
+    await act(async () => clientOptions().onUnauthorized("Bearer test-token"));
+    expect(phase()).toBe("signed-out");
+    expect(saved).toBeNull();
+  });
+
+  it("creating the business signs the owner in but waits for them to save the recovery code", async () => {
+    saved = null;
+    mocks.createBusiness.mockResolvedValue({ tenantId: TENANT_A });
+    mocks.createRecoveryCode.mockResolvedValue({ recoveryCode: "ABCD" });
+    renderProvider(createMemoryTenantStorage());
+    await waitFor(() => expect(phase()).toBe("signed-out"));
+    const input = { username: "owner", password: "secret" } as Parameters<
+      typeof session.createBusiness
+    >[0];
+    let result: { recoveryCode: string | null } | undefined;
+    await act(async () => {
+      result = await session.createBusiness(input);
+    });
+    expect(result).toEqual({ recoveryCode: "ABCD" });
+    expect(phase()).toBe("signed-out");
+    expect(saved).toBe("new-token");
+    act(() => session.reload());
+    await waitFor(() => expect(phase()).toBe("ready:1"));
   });
 
   it("keeps zero / one / multiple tenant resolution intact", async () => {

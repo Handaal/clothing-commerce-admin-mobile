@@ -18,10 +18,10 @@ const back = () => undefined;
 describe("reporting domain screens", () => {
   it("offers every sales view and uses POS-only branch wording", async () => {
     render(<SalesReportScreen adapter={fakeReportingAdapter()} canRead onBack={back} />);
-    await screen.findByText("Sales trend");
+    await screen.findByText("Sales by day");
     fireEvent.click(screen.getByTestId("sales-view-pos_branch"));
-    expect(await screen.findByText("POS sales by branch")).toBeTruthy();
-    expect(screen.getByText("Online sales are not assigned to a Branch.")).toBeTruthy();
+    expect(await screen.findByText("Shop sales by branch")).toBeTruthy();
+    expect(screen.getByText("Website orders are not linked to a shop branch.")).toBeTruthy();
     expect(screen.queryByText("Sales by branch")).toBeNull();
     expect(screen.getByTestId("sales-view-channel")).toBeTruthy();
     expect(screen.getByTestId("sales-view-brand")).toBeTruthy();
@@ -42,7 +42,7 @@ describe("reporting domain screens", () => {
       />,
     );
     await screen.findByText("Linen Shirt");
-    expect(screen.getAllByText("Product ranking").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("By product").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByTestId("report-export-sales-products"));
     await waitFor(() =>
       expect(exportReport).toHaveBeenLastCalledWith({
@@ -64,8 +64,8 @@ describe("reporting domain screens", () => {
     );
 
     fireEvent.click(screen.getByTestId("product-view-no_sales_with_current_stock"));
-    expect(await screen.findByText("No sales in period with current stock")).toBeTruthy();
-    expect((await screen.findAllByText("Variant ranking")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("In stock but not selling")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("By size and colour")).length).toBeGreaterThan(0);
     expect(screen.queryByTestId("report-export-sales-products")).toBeNull();
     fireEvent.click(screen.getByText("Next page"));
     await waitFor(() =>
@@ -90,10 +90,11 @@ describe("reporting domain screens", () => {
       />,
     );
     expect(await screen.findByTestId("inventory-view-movements")).toBeTruthy();
-    expect(screen.getAllByText("Stock location").length).toBeGreaterThan(0);
+    // Compact rows: the location rides in the row's detail line.
+    expect(screen.getAllByText(/Flagship Stockroom/).length).toBeGreaterThan(0);
     expect(screen.queryByTestId("report-export-inventory-movements")).toBeNull();
     fireEvent.click(screen.getByTestId("inventory-view-movements"));
-    expect(await screen.findByText("Inventory movements")).toBeTruthy();
+    expect((await screen.findAllByText("Stock changes")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByTestId("report-export-inventory-movements"));
     await waitFor(() =>
       expect(exportReport).toHaveBeenLastCalledWith({
@@ -106,7 +107,11 @@ describe("reporting domain screens", () => {
       expect(
         (
           await screen.findAllByText(
-            view === "receipts" ? "Receipts" : view === "transfers" ? "Transfers" : "Adjustments",
+            view === "receipts"
+              ? "Stock received"
+              : view === "transfers"
+                ? "Moved between locations"
+                : "Stock count fixes",
           )
         ).length,
       ).toBeGreaterThan(0);
@@ -125,10 +130,10 @@ describe("reporting domain screens", () => {
         saveExport={vi.fn(async () => undefined)}
       />,
     );
-    expect(await screen.findByText("Accepted returned value")).toBeTruthy();
-    expect(screen.getByText("Succeeded refunded value")).toBeTruthy();
-    expect(screen.getByText("Pending refunds")).toBeTruthy();
-    expect(screen.getByText("Disposition")).toBeTruthy();
+    expect(await screen.findByText("Value of returned items")).toBeTruthy();
+    expect(screen.getByText("Refunded to customers")).toBeTruthy();
+    expect(screen.getByText("Refunds still to pay")).toBeTruthy();
+    expect(screen.getByText("What happened to returned pieces")).toBeTruthy();
     expect(screen.queryByText(/return rate/i)).toBeNull();
     expect(screen.getByTestId("report-pagination")).toBeTruthy();
     fireEvent.click(screen.getByTestId("report-export-returns"));
@@ -143,12 +148,11 @@ describe("reporting domain screens", () => {
   it("shows Promotion reporting economics by currency without ROI or export", async () => {
     render(<PromotionsReportScreen adapter={fakeReportingAdapter()} canRead onBack={back} />);
     expect(await screen.findByText("Autumn offer")).toBeTruthy();
-    expect(screen.getByText("Redemptions")).toBeTruthy();
-    expect(screen.getByText("Discount amount")).toBeTruthy();
-    expect(screen.getByText("Associated Orders")).toBeTruthy();
-    expect(screen.getByText("Gross sales")).toBeTruthy();
-    expect(screen.getByText("Net sales")).toBeTruthy();
-    expect(screen.getByText("Cancelled Orders")).toBeTruthy();
+    // One compact row: uses · orders · (cancelled) · net, with the discount given on the right.
+    expect(screen.getByText(/Used 3×/)).toBeTruthy();
+    expect(screen.getByText(/orders/)).toBeTruthy();
+    expect(screen.getByText(/Net /)).toBeTruthy();
+    expect(screen.getByText("discount given")).toBeTruthy();
     expect(screen.queryByText(/ROI|profitability/i)).toBeNull();
     expect(screen.queryByTestId(/^report-export-/)).toBeNull();
   });
@@ -164,9 +168,9 @@ describe("reporting domain screens", () => {
       />,
     );
     expect(await screen.findByText("Nile Textiles")).toBeTruthy();
-    expect(screen.getByText("Receipt count")).toBeTruthy();
-    expect(screen.getByText("Units received")).toBeTruthy();
-    expect(screen.getByText("Last receipt")).toBeTruthy();
+    expect(screen.getByText(/2 deliveries/)).toBeTruthy();
+    expect(screen.getByText("40 pcs")).toBeTruthy();
+    expect(screen.getByText(/Last /)).toBeTruthy();
     expect(screen.queryByText(/spend|supplier value/i)).toBeNull();
     fireEvent.click(screen.getByTestId("report-export-supplier-receipts"));
     await waitFor(() =>
@@ -174,6 +178,26 @@ describe("reporting domain screens", () => {
         dataset: "supplier-receipts",
         range: { preset: "today" },
       }),
+    );
+  });
+
+  it("opens on the Needs-attention period and the items that did not sell", async () => {
+    const getProductSales = vi.fn(fakeReportingAdapter().getProductSales);
+    render(
+      <ProductsReportScreen
+        adapter={fakeReportingAdapter({ getProductSales })}
+        canRead
+        onBack={back}
+        initialRange={{ preset: "7-days" }}
+        initialView="no_sales_with_current_stock"
+      />,
+    );
+    await waitFor(() =>
+      expect(getProductSales).toHaveBeenCalledWith(
+        { range: { preset: "7-days" }, cursor: undefined },
+        "product",
+        "no_sales_with_current_stock",
+      ),
     );
   });
 });

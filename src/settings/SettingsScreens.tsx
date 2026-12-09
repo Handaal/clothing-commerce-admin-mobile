@@ -42,11 +42,13 @@ import {
   BusinessForm,
   CommerceForm,
   InventoryLocationCreateForm,
-  ReceiptForm,
   RegisterForm,
   WarehouseCreateForm,
 } from "./SettingsForms";
+import { ReceiptForm } from "./ReceiptForm";
+import { ReceiptPreview } from "./ReceiptPreview";
 import type { MeContextResponse } from "@shifted/clothing-commerce-sdk";
+import { formatDateTimeOr } from "../i18n/format-date";
 
 export type SettingsSectionKey =
   | "business"
@@ -1146,18 +1148,12 @@ export function ReceiptSettingsScreen({ adapter, canRead, canManage, onBack }: B
           onSave={(draft) => adapter.updateReceipt(draft)}
         />
       )}
-      read={({ receipt: value }) => (
-        <>
-          <InfoRow
-            label={t("set.businessName")}
-            value={tenantDisplayName(value.businessDisplayName)}
-          />
-          <InfoRow label={t("set.legalName")} value={value.legalName} />
-          <InfoRow label={t("set.taxIdentifier")} value={value.taxIdentifier} />
-          <InfoRow label={t("set.branchAddress")} value={value.branchAddressLine1} />
-          <InfoRow label={t("set.branchContact")} value={value.branchContactPhone} />
-          <InfoRow label={t("set.receiptFooter")} value={value.footer} />
-        </>
+      read={({ receipt }) => (
+        <ReceiptPreview
+          design={receipt.design}
+          settings={receipt}
+          taxIdentifier={receipt.taxIdentifier}
+        />
       )}
     />
   );
@@ -1298,7 +1294,6 @@ function BranchSummary({ value }: { value: BranchSettings }) {
         label={t("set.defaultInvLocation")}
         value={value.defaultInventoryLocationId ?? t("set.notSet")}
       />
-      <InfoRow label={t("set.receiptFooter")} value={value.receiptFooter} />
       <StatusBadge status={value.status} />
     </View>
   );
@@ -1544,7 +1539,6 @@ function DevicePanel({
     <View style={{ gap: 12 }}>
       <Title>{device.displayName}</Title>
       <StatusBadge status={device.status} />
-      <InfoRow label={t("set.installation")} value={device.installationId} />
       <InfoRow label={t("set.deviceType")} value={device.deviceType} />
       <InfoRow label={t("set.platform")} value={device.platform ?? t("set.notReported")} />
       <InfoRow label={t("set.osVersion")} value={device.osVersion ?? t("set.notReported")} />
@@ -1556,7 +1550,10 @@ function DevicePanel({
         label={t("set.currentRegister")}
         value={device.registerName ?? t("set.unassigned")}
       />
-      <InfoRow label={t("set.lastSeen")} value={device.lastSeenAt ?? t("set.never")} />
+      <InfoRow
+        label={t("set.lastSeen")}
+        value={formatDateTimeOr(device.lastSeenAt, t("set.never"))}
+      />
       {canManage && device.status !== "revoked" ? (
         <>
           <SelectField

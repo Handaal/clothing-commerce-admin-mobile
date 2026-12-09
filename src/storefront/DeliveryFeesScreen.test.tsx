@@ -18,14 +18,11 @@ const mocks = vi.hoisted(() => ({
   updateStorefrontDeliverySettings: vi.fn(),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: vi.fn(),
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 vi.mock("../commerce/client", () => ({
@@ -129,6 +126,47 @@ describe("buildDeliveryRequest", () => {
 });
 
 describe("DeliveryFeesScreen", () => {
+  it("opens the brand the website sells under, not the first brand by id (SDK 0.68)", async () => {
+    const OTHER = "b0000000-0000-4000-8000-000000000000";
+    const location = "10000000-0000-4000-8000-000000000001";
+    mocks.listStorefrontSettings.mockResolvedValue({
+      items: [
+        {
+          tenantId: TENANT_A,
+          brandId: OTHER,
+          inventoryLocationId: location,
+          currency: "EGP",
+          codEnabled: true,
+          isWebsiteBrand: false,
+        },
+        {
+          tenantId: TENANT_A,
+          brandId: BRAND,
+          inventoryLocationId: location,
+          currency: "EGP",
+          codEnabled: true,
+          isWebsiteBrand: true,
+        },
+      ],
+    });
+    mocks.listBrands.mockResolvedValue({
+      items: [
+        { id: OTHER, code: "sahara", displayName: "Sahara Knitwear", status: "active" },
+        { id: BRAND, code: "zee", displayName: "Zee Store", status: "active" },
+      ],
+      pageInfo: { nextCursor: null, hasMore: false },
+    });
+    render(
+      <SessionProvider storage={createMemoryTenantStorage()}>
+        <Harness />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(mocks.getStorefrontDeliverySettings).toHaveBeenCalledWith(BRAND));
+    expect(mocks.getStorefrontDeliverySettings).not.toHaveBeenCalledWith(OTHER);
+    expect(screen.getAllByText("Zee Store · On the website").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("dlv-not-website-brand")).toBeNull();
+  });
+
   it("fills Egypt's governorates, applies one fee and saves the whole list", async () => {
     mocks.updateStorefrontDeliverySettings.mockResolvedValue({
       brandId: BRAND,

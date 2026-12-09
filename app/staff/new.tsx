@@ -1,7 +1,6 @@
 import { Redirect, useRouter } from "expo-router";
 
 import { useSession } from "../../src/session/SessionProvider";
-import { resolveStaffAdapter } from "../../src/staff/adapter";
 import { AddStaffFlow } from "../../src/staff/AddStaffFlow";
 
 export default function AddStaffRoute() {
@@ -12,12 +11,10 @@ export default function AddStaffRoute() {
     return <Redirect href="/" />;
   }
 
-  const adapter = resolveStaffAdapter(getTenantClient(state.tenantId));
-
   return (
     <AddStaffFlow
-      adapter={adapter}
-      onCreated={(staff) => router.replace(`/staff/${staff.membershipId}`)}
+      client={getTenantClient(state.tenantId)}
+      onCreated={(membershipId) => router.replace(`/staff/${membershipId}`)}
       onBack={() => router.back()}
     />
   );

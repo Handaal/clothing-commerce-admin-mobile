@@ -7,6 +7,7 @@ import { formatOrderDate } from "./display";
 import { Badge, Body, DetailCard, InfoRow, Notice } from "../ui/components";
 import { spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
+import { formatDateTime } from "../i18n/format-date";
 
 const paymentMethodKey: Record<NonNullable<OrderCommerceDetails["payment"]>["method"], MessageKey> =
   {
@@ -158,7 +159,10 @@ export function OrderReservations({ data }: { data: OrderDetailResponse }) {
                   value={String(reservation.consumedQuantity)}
                 />
                 {reservation.expiresAt ? (
-                  <InfoRow label={t("orderCommerce.expires")} value={reservation.expiresAt} />
+                  <InfoRow
+                    label={t("orderCommerce.expires")}
+                    value={formatDateTime(reservation.expiresAt)}
+                  />
                 ) : null}
               </View>
             );
@@ -182,7 +186,13 @@ const useStyles = createThemedStyles((colors) => {
       justifyContent: "space-between",
       gap: spacing.sm,
     },
-    itemTitle: { flex: 1, color: colors.ink, ...typography.bodySmall, fontWeight: "700" },
+    itemTitle: {
+      flex: 1,
+      minWidth: 0,
+      color: colors.ink,
+      ...typography.bodySmall,
+      fontWeight: "700",
+    },
   });
   return { colors, styles };
 });

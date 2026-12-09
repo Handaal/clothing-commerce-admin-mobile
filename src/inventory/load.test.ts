@@ -9,7 +9,7 @@ import {
   inventoryItem,
   inventoryList,
 } from "../test-support/fixtures";
-import { MAX_INVENTORY_PAGES, loadAllInventory } from "./load";
+import { MAX_INVENTORY_PAGES, loadAllInventory, loadAllInventoryWithThreshold } from "./load";
 
 describe("loadAllInventory", () => {
   it("returns a single page unchanged and issues exactly one request", async () => {
@@ -89,5 +89,21 @@ describe("loadAllInventory", () => {
     );
     // ...and is still bounded — it stopped at exactly the cap.
     expect(listInventory).toHaveBeenCalledTimes(MAX_INVENTORY_PAGES);
+  });
+});
+
+describe("loadAllInventoryWithThreshold", () => {
+  it("returns every item plus the business's saved low-stock threshold", async () => {
+    const listInventory = vi
+      .fn<(query?: InventoryListQuery) => Promise<InventoryListResponse>>()
+      .mockResolvedValue({
+        ...inventoryList([inventoryItem({ variantId: VARIANT_A, onHand: 2 })]),
+        lowStockThreshold: 9,
+      });
+
+    const result = await loadAllInventoryWithThreshold({ listInventory });
+
+    expect(result.items).toHaveLength(1);
+    expect(result.lowStockThreshold).toBe(9);
   });
 });

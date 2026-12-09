@@ -32,6 +32,7 @@ import { SupplierReceivingHistory } from "./SupplierReceivingHistory";
 import { describeSupplierStatus, supplierStatusLabel, supplierStatusToggle } from "./status";
 import { SupplierUnavailable } from "./SupplierUnavailable";
 import { describeSupplierWriteError } from "./write-errors";
+import { formatDateTime } from "../i18n/format-date";
 
 export interface SupplierDetailScreenProps {
   adapter: SupplierAdapter | null;
@@ -255,10 +256,16 @@ function SupplierDetailContent({
       {supplier.createdAt || supplier.updatedAt ? (
         <FormSection title={t("supplierDetail.timelineSection")} icon="clock-outline">
           {supplier.createdAt ? (
-            <InfoRow label={t("supplierDetail.created")} value={supplier.createdAt} />
+            <InfoRow
+              label={t("supplierDetail.created")}
+              value={formatDateTime(supplier.createdAt)}
+            />
           ) : null}
           {supplier.updatedAt ? (
-            <InfoRow label={t("supplierDetail.updated")} value={supplier.updatedAt} />
+            <InfoRow
+              label={t("supplierDetail.updated")}
+              value={formatDateTime(supplier.updatedAt)}
+            />
           ) : null}
         </FormSection>
       ) : null}

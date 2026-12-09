@@ -34,17 +34,13 @@ const mocks = vi.hoisted(() => ({
   listReturnRequests: vi.fn(),
   updateReturnRequestStatus: vi.fn(),
   withTenant: vi.fn(),
-  signOut: vi.fn(async () => {}),
 }));
 
-vi.mock("@clerk/expo", () => ({
-  useAuth: () => ({
-    isLoaded: true,
-    isSignedIn: true,
-    userId: "user_1",
-    sessionId: "sess_1",
-    getToken: () => Promise.resolve("test-token"),
-    signOut: mocks.signOut,
+vi.mock("../auth/session-store", () => ({
+  createDeviceSessionStore: () => ({
+    read: async () => "test-token",
+    write: async () => {},
+    clear: async () => {},
   }),
 }));
 
@@ -219,7 +215,8 @@ describe("OrderDetailScreen", () => {
       renderDetail();
       fireEvent.click(await screen.findByTestId("order-more-details"));
       expect((await screen.findByTestId("order-reservation-0")).textContent).toBe(label);
-      expect(screen.getByText("2020-01-01T00:00:00.000Z")).toBeTruthy();
+      // The server expiry is shown as a readable date, not an ISO string.
+      expect(screen.getByText(/^1 Jan 2020, \d{2}:\d{2}$/)).toBeTruthy();
     },
   );
 

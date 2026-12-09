@@ -13,6 +13,7 @@ import { useI18n, type MessageKey } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import {
   Badge,
+  ConfirmDialog,
   InfoRow,
   Notice,
   PrimaryButton,
@@ -23,6 +24,7 @@ import {
 import { spacing, typography } from "../ui/theme";
 import { useToast } from "../ui/Toast";
 import { createThemedStyles } from "../ui/useTheme";
+import { formatDateTime } from "../i18n/format-date";
 
 export type ReturnRequestClient = Pick<TenantCommerceClient, "updateReturnRequestStatus">;
 
@@ -81,19 +83,16 @@ export function ReturnRequestCard({
   newKey?: IdempotencyKeyFactory;
   openUrl?: (url: string) => Promise<unknown>;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { styles } = useStyles();
   const toast = useToast();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Completed" only closes the request — stock and refund happen in Returns — so it is confirmed first.
+  const [confirmComplete, setConfirmComplete] = useState(false);
   // Same key while retrying the same decision after an unclear failure.
   const pending = useRef<{ status: string; key: string } | null>(null);
-  const dateFormat = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
-    day: "numeric",
-    month: "short",
-  });
-
   async function decide(status: "approved" | "declined" | "completed") {
     if (pending.current?.status !== status) pending.current = { status, key: newKey() };
     setBusy(true);
@@ -143,9 +142,7 @@ export function ReturnRequestCard({
         <View style={styles.headCopy}>
           <Text style={styles.reference}>{request.reference}</Text>
           <Text style={styles.meta}>
-            {[request.customerName, dateFormat.format(new Date(request.createdAt))]
-              .filter(Boolean)
-              .join(" · ")}
+            {[request.customerName, formatDateTime(request.createdAt)].filter(Boolean).join(" · ")}
           </Text>
         </View>
         <Badge
@@ -198,10 +195,25 @@ export function ReturnRequestCard({
                 variant={status === "declined" ? "secondary" : "primary"}
                 disabled={busy}
                 testID={`return-request-${status}-${request.reference}`}
-                onPress={() => void decide(status)}
+                onPress={() =>
+                  status === "completed" ? setConfirmComplete(true) : void decide(status)
+                }
               />
             ))}
           </View>
+          <ConfirmDialog
+            visible={confirmComplete}
+            title={t("returnReq.completeTitle")}
+            message={t("returnReq.completeMsg", { reference: request.reference })}
+            confirmLabel={t("returnReq.action.completed")}
+            tone="brand"
+            testID={`return-request-complete-confirm-${request.reference}`}
+            onCancel={() => setConfirmComplete(false)}
+            onConfirm={() => {
+              setConfirmComplete(false);
+              void decide("completed");
+            }}
+          />
         </>
       ) : null}
       {error ? <Notice tone="danger" message={error} /> : null}
