@@ -88,7 +88,10 @@ export function CashDrawerData({ data }: { data: CashShiftReportResponse }) {
   }, [shifts]);
 
   const status = (shift: CashShift): { text: string; tone: Tone } => {
-    if (shift.status === "open") return { text: t("drawer.stillOpen"), tone: "muted" };
+    if (shift.status === "open")
+      return shift.overdue
+        ? { text: t("drawer.dayOver"), tone: "negative" }
+        : { text: t("drawer.stillOpen"), tone: "muted" };
     const diff = shift.differenceMinor;
     if (diff === null) return { text: t("drawer.notCounted"), tone: "muted" };
     if (diff === 0) return { text: t("drawer.balanced"), tone: "positive" };
@@ -127,10 +130,10 @@ export function CashDrawerData({ data }: { data: CashShiftReportResponse }) {
           >
             <View style={{ gap: 6 }}>
               <ReportRow
-                eyebrow={`${shift.registerName} · ${shift.branchName}`}
-                title={formatDateTime(shift.openedAt)}
+                eyebrow={`${shift.shiftNumber ? `#${shift.shiftNumber} · ` : ""}${shift.registerName} · ${shift.branchName}`}
+                title={shift.cashierName ?? shift.openedByName ?? "—"}
                 meta={[
-                  shift.openedByName,
+                  formatDateTime(shift.openedAt),
                   shift.countedCashMinor === null
                     ? null
                     : `${t("drawer.counted")} ${money(shift.countedCashMinor)}`,
@@ -172,6 +175,12 @@ export function CashDrawerData({ data }: { data: CashShiftReportResponse }) {
                       value={`− ${money(shift.cashRefundsMinor)}`}
                     />
                   ) : null}
+                  {shift.cashInMinor ? (
+                    <InfoRow label={t("drawer.cashIn")} value={`+ ${money(shift.cashInMinor)}`} />
+                  ) : null}
+                  {shift.cashOutMinor ? (
+                    <InfoRow label={t("drawer.cashOut")} value={`− ${money(shift.cashOutMinor)}`} />
+                  ) : null}
                   <InfoRow label={t("drawer.expected")} value={money(shift.expectedCashMinor)} />
                   <InfoRow
                     label={t("drawer.counted")}
@@ -179,6 +188,50 @@ export function CashDrawerData({ data }: { data: CashShiftReportResponse }) {
                   />
                   {shift.closingNote ? (
                     <Body>{t("drawer.note", { note: shift.closingNote })}</Body>
+                  ) : null}
+                  {shift.movements.map((move) => (
+                    <Body key={move.id}>
+                      {t(move.kind === "in" ? "drawer.moveIn" : "drawer.moveOut", {
+                        amount: money(move.amountMinor),
+                        reason: move.reason,
+                        time: formatDateTime(move.occurredAt),
+                      })}
+                    </Body>
+                  ))}
+                  {shift.summary ? (
+                    <>
+                      <InfoRow
+                        label={t("drawer.allSales", { count: shift.summary.saleCount })}
+                        value={money(shift.summary.salesTotalMinor)}
+                      />
+                      {shift.summary.salesByMethod.map((row) => (
+                        <InfoRow
+                          key={row.method}
+                          label={`· ${["cash", "card", "instapay", "wallet"].includes(row.method) ? t(`insights.method.${row.method}` as never) : row.method}`}
+                          value={money(row.amountMinor)}
+                        />
+                      ))}
+                      {shift.summary.refundsTotalMinor ? (
+                        <InfoRow
+                          label={t("drawer.allReturns", { count: shift.summary.returnCount })}
+                          value={`− ${money(shift.summary.refundsTotalMinor)}`}
+                        />
+                      ) : null}
+                      <InfoRow
+                        label={t("drawer.netSales")}
+                        value={money(shift.summary.netSalesMinor)}
+                      />
+                      <InfoRow
+                        label={t("drawer.itemsSold")}
+                        value={String(shift.summary.itemsSold)}
+                      />
+                      {shift.summary.discountsMinor ? (
+                        <InfoRow
+                          label={t("drawer.discounts")}
+                          value={money(shift.summary.discountsMinor)}
+                        />
+                      ) : null}
+                    </>
                   ) : null}
                 </Surface>
               ) : null}

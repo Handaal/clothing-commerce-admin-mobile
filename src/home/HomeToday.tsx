@@ -23,6 +23,7 @@ import {
   loadProductStatusSignal,
   lowStockRows,
 } from "./signals";
+import { LicenceNotice } from "../licence/Licence";
 
 export interface HomeTodayProps {
   client: TenantCommerceClient;
@@ -159,6 +160,7 @@ export function HomeToday({
 
   return (
     <View style={styles.section} testID="home-today">
+      <LicenceNotice />
       <SectionHeading title={t("today.title")} />
       <KpiGrid>
         {adapter ? (

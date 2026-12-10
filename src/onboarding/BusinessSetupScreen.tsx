@@ -24,6 +24,7 @@ import {
 } from "../ui/components";
 import { LanguageToggle } from "../ui/LanguageToggle";
 import { useMutation } from "../ui/useMutation";
+import { MachineCodeRow } from "../licence/Licence";
 import { RecoveryCode } from "./RecoveryCode";
 import { SetupProgressLine, SetupStage } from "./SetupProgressLine";
 import { SETUP_REGION } from "./setup-steps";
@@ -34,7 +35,7 @@ type Errors = Partial<Record<keyof Draft, MessageKey>>;
 function detailErrors(draft: Draft): Errors {
   const email = CreateBusinessRequestSchema.shape.contactEmail.safeParse(draft.contactEmail.trim());
   return {
-    ...(draft.setupCode.trim() ? {} : { setupCode: "setup.required" }),
+    ...(draft.activationKey.trim() ? {} : { activationKey: "setup.required" }),
     ...(draft.businessName.trim() ? {} : { businessName: "setup.required" }),
     ...(email.success ? {} : { contactEmail: "setup.err.email" }),
   };
@@ -58,8 +59,7 @@ function accountErrors(draft: Draft): Errors {
 }
 
 const FAILURES: Partial<Record<string, MessageKey>> = {
-  INVALID_SETUP_CODE: "setup.err.code",
-  SETUP_NOT_CONFIGURED: "setup.err.notConfigured",
+  INVALID_ACTIVATION_KEY: "setup.err.code",
   BUSINESS_SETUP_COMPLETED: "setup.err.taken",
   INVALID_BUSINESS_SETUP: "setup.err.invalid",
 };
@@ -76,7 +76,7 @@ export function BusinessSetupScreen({ onExists }: { onExists: () => void }) {
   const [show, setShow] = useState(false);
   const [codeSaved, setCodeSaved] = useState(false);
   const [draft, setDraft] = useState<Draft>({
-    setupCode: "",
+    activationKey: "",
     businessName: "",
     legalName: "",
     contactPhone: "",
@@ -123,6 +123,7 @@ export function BusinessSetupScreen({ onExists }: { onExists: () => void }) {
     delete request.pinAgain;
     mutation.submit({
       ...request,
+      activationKey: draft.activationKey.replace(/\s+/g, ""),
       businessName: draft.businessName.trim(),
       contactEmail: draft.contactEmail.trim(),
       ownerName: draft.ownerName.trim(),
@@ -164,7 +165,7 @@ export function BusinessSetupScreen({ onExists }: { onExists: () => void }) {
 
   const code = state.status === "error" ? state.error.code : undefined;
   // A certain refusal can be corrected. Anything uncertain repeats the same request, so it runs once.
-  const correctable = code === "INVALID_SETUP_CODE" || code === "INVALID_BUSINESS_SETUP";
+  const correctable = code === "INVALID_ACTIVATION_KEY" || code === "INVALID_BUSINESS_SETUP";
   return (
     <ScrollScreen fixedHeader={<SetupProgressLine active="business" done={[]} />}>
       {state.status === "submitting" ? (
@@ -209,10 +210,12 @@ export function BusinessSetupScreen({ onExists }: { onExists: () => void }) {
       ) : page === "details" ? (
         <SetupStage key="details" id="business">
           <FormSection title={t("setup.codeTitle")} icon="key-outline">
+            <MachineCodeRow />
             <TextField
-              {...field("setupCode", "setup.codeTitle")}
+              {...field("activationKey", "setup.codeTitle")}
               hint={t("setup.codeHint")}
-              autoCapitalize="characters"
+              autoCapitalize="none"
+              multiline
               required
             />
           </FormSection>

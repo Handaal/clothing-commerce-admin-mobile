@@ -13,6 +13,12 @@ export interface BusinessSettings {
   country: string;
   taxIdentifier: string;
   defaultCurrency: string;
+  /** SDK 0.70: the hour (0–23, business time zone) a business day starts; a day is 24 hours from it. */
+  businessDayStartHour: number;
+  /** SDK 0.71: biggest instant discount (%) a cashier may give without a manager; 100 = no limit. */
+  cashierDiscountLimitPercent: number;
+  /** SDK 0.71: returns at the till need a manager's username + override password. */
+  requireRefundApproval: boolean;
 }
 
 export type BusinessSettingsDraft = Omit<BusinessSettings, "id" | "slug">;

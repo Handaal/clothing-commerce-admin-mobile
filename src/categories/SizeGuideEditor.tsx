@@ -104,12 +104,14 @@ export function SizeGuideEditor({
       <View style={styles.templates}>
         <Body>{t("sg.startFrom")}</Body>
         <TextButton
+          variant="outline"
           label={t("sg.templateTops")}
           icon="tshirt-crew-outline"
           testID={`sg-template-tops-${category.slug}`}
           onPress={() => setDraft((current) => templateDraft("tops", current))}
         />
         <TextButton
+          variant="outline"
           label={t("sg.templateBottoms")}
           icon="human-male"
           testID={`sg-template-bottoms-${category.slug}`}

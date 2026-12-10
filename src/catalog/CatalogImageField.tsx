@@ -134,6 +134,7 @@ export function CatalogImageField({
         />
         {image && alt.trim() !== (image.altText ?? "") ? (
           <TextButton
+            variant="outline"
             label={t("pm.saveDescription")}
             icon="content-save-outline"
             testID={`${testID}-alt-save`}
@@ -146,6 +147,8 @@ export function CatalogImageField({
         ) : null}
         {image ? (
           <TextButton
+            variant="outline"
+            tone="danger"
             label={t("catImage.remove")}
             icon="image-remove"
             testID={`${testID}-remove`}

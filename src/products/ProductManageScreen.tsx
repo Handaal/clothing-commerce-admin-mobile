@@ -39,6 +39,7 @@ import { OPERATING_CURRENCY } from "../commerce/currency";
 import { classifyCommerceError } from "../commerce/errors";
 import { getPublicMediaBaseUrl } from "../config/env";
 import { useI18n } from "../i18n";
+import { ArabicTextSection } from "../storefront/ArabicTextSection";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { useSession } from "../session/SessionProvider";
 import { AppIcon, type AppIconName } from "../ui/Icon";
@@ -63,6 +64,7 @@ import {
   TextButton,
   TextField,
 } from "../ui/components";
+import { RowMenu } from "../ui/RowMenu";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
@@ -322,6 +324,7 @@ function ProductManage({
             reload={reload}
             observationStore={observationStore}
           />
+          <ArabicTextSection client={client} entityType="product" entityId={productId} />
         </Surface>
       ) : null}
 
@@ -1187,48 +1190,56 @@ function MediaSection({
                     />
                   ) : null}
                 </View>
-                <View style={productStyles.mediaMeta}>
-                  {!media.isPrimary ? (
-                    <TextButton
-                      label={t("pm.makeMain")}
-                      icon="star-outline"
-                      testID={`media-main-${media.mediaId}`}
-                      onPress={() =>
-                        void runPhotoChange(() =>
-                          client.updateProductMedia({
-                            productId,
-                            mediaId: media.mediaId,
-                            isPrimary: true,
-                            idempotencyKey: generateKey(),
-                          }),
-                        )
-                      }
-                    />
-                  ) : null}
-                  {index > 0 ? (
-                    <TextButton
-                      label={t("pm.moveEarlier")}
-                      icon="arrow-up"
-                      testID={`media-up-${media.mediaId}`}
-                      onPress={() => move(index, -1)}
-                    />
-                  ) : null}
-                  {index < photos.length - 1 ? (
-                    <TextButton
-                      label={t("pm.moveLater")}
-                      icon="arrow-down"
-                      testID={`media-down-${media.mediaId}`}
-                      onPress={() => move(index, 1)}
-                    />
-                  ) : null}
+                <View style={[productStyles.mediaMeta, { alignItems: "flex-end" }]}>
+                  <RowMenu
+                    testID={`media-menu-${media.mediaId}`}
+                    disabled={archive.state.status === "submitting" || busyPhoto}
+                    items={[
+                      !media.isPrimary && {
+                        key: "main",
+                        label: t("pm.makeMain"),
+                        icon: "star-outline",
+                        testID: `media-main-${media.mediaId}`,
+                        onPress: () =>
+                          void runPhotoChange(() =>
+                            client.updateProductMedia({
+                              productId,
+                              mediaId: media.mediaId,
+                              isPrimary: true,
+                              idempotencyKey: generateKey(),
+                            }),
+                          ),
+                      },
+                      index > 0 && {
+                        key: "up",
+                        label: t("pm.moveEarlier"),
+                        icon: "arrow-up",
+                        testID: `media-up-${media.mediaId}`,
+                        onPress: () => move(index, -1),
+                      },
+                      index < photos.length - 1 && {
+                        key: "down",
+                        label: t("pm.moveLater"),
+                        icon: "arrow-down",
+                        testID: `media-down-${media.mediaId}`,
+                        onPress: () => move(index, 1),
+                      },
+                      {
+                        key: "remove",
+                        label: t("pm.removeImage"),
+                        icon: "trash-can-outline",
+                        danger: true,
+                        testID: `media-archive-${media.mediaId}`,
+                        confirm: {
+                          title: t("pm.removeImageTitle"),
+                          message: t("pm.removeImageMessage"),
+                          confirmLabel: t("pm.removeImage"),
+                        },
+                        onPress: () => archive.submit({ productId, mediaId: media.mediaId }),
+                      },
+                    ]}
+                  />
                 </View>
-                <ConfirmButton
-                  label={t("pm.removeImage")}
-                  confirmLabel={t("pm.confirmRemove")}
-                  testID={`media-archive-${media.mediaId}`}
-                  disabled={archive.state.status === "submitting" || busyPhoto}
-                  onConfirm={() => archive.submit({ productId, mediaId: media.mediaId })}
-                />
               </Surface>
             );
           })}

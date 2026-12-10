@@ -75,7 +75,8 @@ describe("SupplierLedger", () => {
       listSupplierReminders: async () => [supplierReminder({ status: "pending" })],
       updateSupplierReminder,
     });
-    const doneBtn = await screen.findByTestId(/supplier-reminder-done-/);
+    fireEvent.click(await screen.findByTestId(/supplier-reminder-menu-/));
+    const doneBtn = screen.getByTestId(/supplier-reminder-done-/);
     fireEvent.click(doneBtn);
     await waitFor(() => expect(updateSupplierReminder).toHaveBeenCalledTimes(1));
     expect(updateSupplierReminder).toHaveBeenCalledWith(

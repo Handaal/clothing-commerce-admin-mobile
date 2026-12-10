@@ -6,6 +6,7 @@ import { CatalogImageField } from "../catalog/CatalogImageField";
 import { describeCatalogWriteError } from "../catalog/write-errors";
 import { secureIdempotencyKey } from "../inventory/idempotency";
 import { useI18n } from "../i18n";
+import { ArabicTextSection } from "../storefront/ArabicTextSection";
 import { errorHeading, isRetryable } from "../products/display";
 import { useSession } from "../session/SessionProvider";
 import { AppIcon } from "../ui/Icon";
@@ -184,6 +185,7 @@ function ManageContent({
       />
 
       <CollectionDetailsForm client={client} collection={collection} onSaved={reload} />
+      <ArabicTextSection client={client} entityType="collection" entityId={collection.id} />
 
       <Surface tone="brand" style={styles.statusCard}>
         <View style={styles.statusHeader}>

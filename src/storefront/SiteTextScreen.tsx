@@ -1,7 +1,8 @@
 import {
-  buildSiteTextRequest,
+  buildSiteTextDocument,
   defaultSiteTextList,
-  isSiteTextFormDirty,
+  isArabicWebsiteOn,
+  isSiteTextSharedKey,
   SITE_TEXT_FIELDS,
   SITE_TEXT_GROUPS,
   siteTextIssueMessage,
@@ -20,7 +21,7 @@ import {
   type TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
@@ -36,7 +37,9 @@ import {
   ScrollScreen,
   TextButton,
   TextField,
+  Toggle,
 } from "../ui/components";
+import { RowMenu } from "../ui/RowMenu";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useToast } from "../ui/Toast";
@@ -169,11 +172,20 @@ function SiteTextEditor({
   generateIdempotencyKey: IdempotencyKeyFactory;
 }) {
   const { t, locale } = useI18n();
+  const { styles } = useStyles();
   const lang: SiteTextLanguage = locale === "ar" ? "ar" : "en";
   const toast = useToast();
-  const [saved, setSaved] = useState<SiteTextForm>(() => siteTextToForm(initial));
-  const [form, setForm] = useState<SiteTextForm>(saved);
-  const [issues, setIssues] = useState<SiteTextIssues>({});
+  // SDK 0.73: one form per website language; both are saved together as one document.
+  const [saved, setSaved] = useState<Forms>(() => toForms(initial));
+  const [forms, setForms] = useState<Forms>(saved);
+  const [editing, setEditing] = useState<SiteTextLanguage>("en");
+  const [issues, setIssues] = useState<Record<SiteTextLanguage, SiteTextIssues>>({
+    en: {},
+    ar: {},
+  });
+  const form = forms[editing];
+  const setForm = (update: (current: SiteTextForm) => SiteTextForm) =>
+    setForms((current) => ({ ...current, [editing]: update(current[editing]) }));
 
   const producer = useCallback(
     (siteText: SiteText, idempotencyKey: string) =>
@@ -182,9 +194,9 @@ function SiteTextEditor({
   );
   const mutation = useMutation(producer, generateIdempotencyKey, {
     onSuccess: (result) => {
-      const next = siteTextToForm(result.siteText);
+      const next = toForms(result.siteText);
       setSaved(next);
-      setForm(next);
+      setForms(next);
       toast.success(t("siteText.savedToast"), { title: t("siteText.savedTitle") });
       mutation.reset();
     },
@@ -194,36 +206,110 @@ function SiteTextEditor({
     },
   });
 
+  const clearIssue = (key: SiteTextTextKey | SiteTextListKey) =>
+    setIssues((current) => ({ ...current, [editing]: { ...current[editing], [key]: undefined } }));
   function setText(key: SiteTextTextKey, value: string) {
     setForm((current) => ({ ...current, texts: { ...current.texts, [key]: value } }));
-    setIssues((current) => ({ ...current, [key]: undefined }));
+    clearIssue(key);
   }
   function setList<K extends SiteTextListKey>(key: K, value: SiteTextForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
-    setIssues((current) => ({ ...current, [key]: undefined }));
+    clearIssue(key);
   }
 
   function save() {
-    const next = validateSiteTextForm(form);
+    const next = { en: validateSiteTextForm(forms.en), ar: validateSiteTextForm(forms.ar) };
     setIssues(next);
-    if (Object.values(next).some(Boolean)) {
+    const bad = (["en", "ar"] as const).find((l) => Object.values(next[l]).some(Boolean));
+    if (bad) {
+      setEditing(bad);
       toast.error(t("common.fixHighlightedSave"));
       return;
     }
-    mutation.submit(buildSiteTextRequest(form));
+    mutation.submit(buildSiteTextDocument(forms.en, forms.ar, forms.arabicWebsite));
   }
 
   const saving = mutation.state.status === "submitting";
-  const dirty = isSiteTextFormDirty(form, saved);
+  const dirty =
+    JSON.stringify(buildSiteTextDocument(forms.en, forms.ar, forms.arabicWebsite)) !==
+    JSON.stringify(buildSiteTextDocument(saved.en, saved.ar, saved.arabicWebsite));
   const issueText = (key: SiteTextTextKey | SiteTextListKey) => {
-    const issue = issues[key];
+    const issue = issues[editing][key];
     return issue ? siteTextIssueMessage(issue, lang) : null;
   };
+  const placeholder = (key: SiteTextTextKey) =>
+    editing === "ar"
+      ? siteTextPlaceholder(key, forms.ar, forms.en)
+      : siteTextPlaceholder(key, form);
 
   return (
     <ScrollScreen>
       {header}
-      <Notice message={t("siteText.intro")} />
+      {/* Languages card: the shopper-facing Arabic switch (SDK 0.75, off = English only) and which
+          website's text is being edited below. */}
+      <FormSection
+        title={t("siteText.languagesTitle")}
+        description={t("siteText.intro")}
+        icon="translate"
+        testID="site-text-languages"
+      >
+        <View style={styles.switchRow}>
+          <Toggle
+            value={forms.arabicWebsite}
+            onValueChange={(arabicWebsite) =>
+              setForms((current) => ({ ...current, arabicWebsite }))
+            }
+            label={t("siteText.arabicWebsiteToggle")}
+            description={t(
+              forms.arabicWebsite ? "siteText.arabicWebsiteOn" : "siteText.arabicWebsiteOff",
+            )}
+            testID="site-text-arabic-website"
+          />
+        </View>
+        <View style={styles.editing}>
+          <Text style={styles.editingLabel}>{t("siteText.editingLabel")}</Text>
+          <View style={styles.segmented} accessibilityRole="radiogroup">
+            {(["en", "ar"] as const).map((l) => {
+              const active = editing === l;
+              return (
+                <Pressable
+                  key={l}
+                  testID={`site-text-language-${l}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: active }}
+                  onPress={() => setEditing(l)}
+                  style={({ pressed }) => [
+                    styles.segment,
+                    active && styles.segmentActive,
+                    pressed && !active && styles.segmentPressed,
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.segmentText,
+                      styles.segmentLabel,
+                      active && styles.segmentTextActive,
+                    ]}
+                  >
+                    {t(l === "en" ? "siteText.editEnglish" : "siteText.editArabic")}
+                  </Text>
+                  {l === "ar" && !forms.arabicWebsite ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>{t("siteText.arabicHidden")}</Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        {editing === "ar" ? (
+          <View style={styles.note}>
+            <Text style={styles.noteText}>{t("siteText.arabicIntro")}</Text>
+          </View>
+        ) : null}
+      </FormSection>
 
       {SITE_TEXT_GROUPS.map((group) => (
         <FormSection
@@ -234,6 +320,8 @@ function SiteTextEditor({
         >
           {group.fields.map((key) => {
             const def = SITE_TEXT_FIELDS[key];
+            // Email, WhatsApp and the link are the same on both websites: English tab only.
+            if (editing === "ar" && isSiteTextSharedKey(key)) return null;
             if (def.kind === "messages" || def.kind === "faq" || def.kind === "sections") {
               const listKey = key as SiteTextListKey;
               return (
@@ -243,6 +331,7 @@ function SiteTextEditor({
                   label={def.label[lang]}
                   hint={def.hint?.[lang]}
                   value={form[listKey]}
+                  language={editing}
                   onChange={(value) => setList(listKey, value as never)}
                   error={issueText(listKey)}
                 />
@@ -255,19 +344,19 @@ function SiteTextEditor({
                 label={def.label[lang]}
                 value={form.texts[textKey]}
                 onChangeText={(value) => setText(textKey, value)}
-                placeholder={siteTextPlaceholder(textKey, form) || undefined}
+                placeholder={placeholder(textKey) || undefined}
                 // A long built-in default would be cut off in a one-line box; let it wrap instead.
                 multiline={
                   def.kind === "multiline" ||
                   (def.kind === undefined || def.kind === "text"
-                    ? (siteTextPlaceholder(textKey, form)?.length ?? 0) > 32
+                    ? (placeholder(textKey)?.length ?? 0) > 32
                     : false)
                 }
                 numeric={def.kind === "phone"}
                 autoCapitalize={def.kind === "email" || def.kind === "link" ? "none" : undefined}
                 hint={def.hint?.[lang]}
                 error={issueText(textKey)}
-                testID={`site-text-${key}`}
+                testID={editing === "ar" ? `site-text-ar-${key}` : `site-text-${key}`}
               />
             );
           })}
@@ -286,6 +375,17 @@ function SiteTextEditor({
   );
 }
 
+interface Forms {
+  en: SiteTextForm;
+  ar: SiteTextForm;
+  arabicWebsite: boolean;
+}
+const toForms = (document: SiteText): Forms => ({
+  en: siteTextToForm(document),
+  ar: siteTextToForm(document, "ar"),
+  arabicWebsite: isArabicWebsiteOn(document),
+});
+
 type ListValue = string[] | SiteTextFaqItem[] | SiteTextSection[] | null;
 
 /** A list field: "built-in" until the owner chooses to customize; then add / edit / reorder / remove. */
@@ -294,6 +394,7 @@ function ListField({
   label,
   hint,
   value,
+  language,
   onChange,
   error,
 }: {
@@ -301,6 +402,7 @@ function ListField({
   label: string;
   hint?: string | undefined;
   value: ListValue;
+  language: SiteTextLanguage;
   onChange: (value: ListValue) => void;
   error: string | null;
 }) {
@@ -319,7 +421,7 @@ function ListField({
           label={t("siteText.customize")}
           icon="pencil-outline"
           testID={`site-text-${fieldKey}-customize`}
-          onPress={() => onChange(defaultSiteTextList(fieldKey) as ListValue)}
+          onPress={() => onChange(defaultSiteTextList(fieldKey, language) as ListValue)}
         />
       </View>
     );
@@ -397,24 +499,33 @@ function ListField({
               />
             </>
           )}
-          <View style={styles.itemActions}>
-            <TextButton
-              label={t("siteText.moveUp")}
-              icon="arrow-up"
-              onPress={() => move(index, -1)}
-              testID={`site-text-${fieldKey}-${index}-up`}
-            />
-            <TextButton
-              label={t("siteText.moveDown")}
-              icon="arrow-down"
-              onPress={() => move(index, 1)}
-              testID={`site-text-${fieldKey}-${index}-down`}
-            />
-            <TextButton
-              label={t("siteText.remove")}
-              icon="trash-can-outline"
-              onPress={() => remove(index)}
-              testID={`site-text-${fieldKey}-${index}-remove`}
+          <View style={[styles.itemActions, { justifyContent: "flex-end" }]}>
+            <RowMenu
+              testID={`site-text-${fieldKey}-${index}-menu`}
+              items={[
+                {
+                  key: "up",
+                  label: t("siteText.moveUp"),
+                  icon: "arrow-up",
+                  onPress: () => move(index, -1),
+                  testID: `site-text-${fieldKey}-${index}-up`,
+                },
+                {
+                  key: "down",
+                  label: t("siteText.moveDown"),
+                  icon: "arrow-down",
+                  onPress: () => move(index, 1),
+                  testID: `site-text-${fieldKey}-${index}-down`,
+                },
+                {
+                  key: "remove",
+                  label: t("siteText.remove"),
+                  icon: "trash-can-outline",
+                  danger: true,
+                  onPress: () => remove(index),
+                  testID: `site-text-${fieldKey}-${index}-remove`,
+                },
+              ]}
             />
           </View>
         </View>
@@ -423,6 +534,7 @@ function ListField({
       <View style={styles.itemActions}>
         {items.length < max ? (
           <TextButton
+            variant="outline"
             label={t("siteText.add")}
             icon="plus"
             onPress={add}
@@ -430,6 +542,7 @@ function ListField({
           />
         ) : null}
         <TextButton
+          variant="outline"
           label={t("siteText.useBuiltIn")}
           icon="restore"
           onPress={() => onChange(null)}
@@ -457,6 +570,60 @@ const useStyles = createThemedStyles((colors) => {
       borderColor: colors.border,
     },
     itemActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+    // Website languages card
+    switchRow: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    editing: { gap: spacing.xs },
+    editingLabel: { ...typography.caption, color: colors.inkMuted, fontWeight: "700" },
+    segmented: {
+      flexDirection: "row",
+      gap: 2,
+      padding: 3,
+      borderRadius: radius.md,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.border,
+      backgroundColor: colors.surfaceMuted,
+    },
+    segment: {
+      flexGrow: 1,
+      flexBasis: "auto",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.xs,
+      minHeight: 40,
+      paddingHorizontal: spacing.sm,
+      borderRadius: radius.sm,
+    },
+    segmentLabel: { flexShrink: 1 },
+    segmentActive: { backgroundColor: colors.brand },
+    segmentPressed: { opacity: 0.7 },
+    segmentText: { fontSize: 14, color: colors.inkMuted, fontWeight: "700" },
+    segmentTextActive: { color: colors.onBrand },
+    badge: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: radius.pill,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.warningBorder,
+      backgroundColor: colors.warningSoft,
+    },
+    badgeText: { fontSize: 10, fontWeight: "800", color: colors.warning },
+    note: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: radius.sm,
+      borderStartWidth: 3,
+      borderStartColor: colors.brand,
+      backgroundColor: colors.brandSoft,
+    },
+    noteText: { ...typography.caption, color: colors.inkMuted },
   });
   return { colors, styles };
 });

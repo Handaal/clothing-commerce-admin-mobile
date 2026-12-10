@@ -16,6 +16,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../session/SessionProvider", () => {
   const session = {
     getInstallationSetup: mocks.phase,
+    getLicenseStatus: async () => ({
+      activated: true,
+      machineCode: "AB12C-DE34F-GH56I-JK78L",
+      licensedTo: null,
+      expiresAt: null,
+      expired: false,
+      renewSoon: false,
+      daysLeft: null,
+    }),
     createBusiness: mocks.create,
     reload: mocks.reload,
     signIn: mocks.signIn,
@@ -41,8 +50,8 @@ beforeEach(() => {
 afterEach(cleanup);
 
 async function fill() {
-  await screen.findByTestId("setup-setupCode");
-  type("setup-setupCode", "ABCD-EFGH-2345");
+  await screen.findByTestId("setup-activationKey");
+  type("setup-activationKey", "payload.signature");
   type("setup-businessName", "My shop");
   press("setup-next");
   type("setup-ownerName", "Shop Owner");
@@ -61,7 +70,7 @@ describe("one-time business setup", () => {
     expect((await screen.findByTestId("recovery-code")).textContent).toBe("AAAA-BBBB");
     expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        setupCode: "ABCD-EFGH-2345",
+        activationKey: "payload.signature",
         businessName: "My shop",
         currency: "EGP",
         countryCode: "EG",
@@ -96,16 +105,18 @@ describe("one-time business setup", () => {
   it("repeats an uncertain request unchanged, and lets a wrong code be corrected", async () => {
     mocks.create
       .mockRejectedValueOnce(new ApiNetworkError("offline"))
-      .mockRejectedValueOnce(new ApiHttpError("no", 403, "INVALID_SETUP_CODE", null, undefined));
+      .mockRejectedValueOnce(
+        new ApiHttpError("no", 403, "INVALID_ACTIVATION_KEY", null, undefined),
+      );
     render(<SignedOutScreen />);
     await fill();
     press("setup-create");
     fireEvent.click(await screen.findByTestId("setup-retry"));
-    await screen.findByText(/setup code is not correct/);
+    await screen.findByText(/not valid for this computer/);
     expect(mocks.create.mock.calls[1]).toEqual(mocks.create.mock.calls[0]);
     press("setup-edit");
-    expect((screen.getByTestId("setup-setupCode") as HTMLInputElement).value).toBe(
-      "ABCD-EFGH-2345",
+    expect((screen.getByTestId("setup-activationKey") as HTMLInputElement).value).toBe(
+      "payload.signature",
     );
   });
 

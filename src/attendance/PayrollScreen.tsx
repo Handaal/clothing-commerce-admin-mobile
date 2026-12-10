@@ -171,6 +171,12 @@ function PayrollReport({
                   label={t("payroll.deduction")}
                   value={formatMoneyMinor(row.deductionMinor, row.currency)}
                 />
+                {row.leaveDeductionMinor > 0 ? (
+                  <InfoRow
+                    label={t("payroll.leaveDeduction", { minutes: row.leaveOverMinutes })}
+                    value={formatMoneyMinor(row.leaveDeductionMinor, row.currency)}
+                  />
+                ) : null}
               </SurfaceRow>
             ))}
             <Divider />
@@ -192,6 +198,12 @@ function PayrollReport({
                 label={t("payroll.deduction")}
                 value={formatMinor(state.data.totals.deductionMinor)}
               />
+              {state.data.totals.leaveDeductionMinor > 0 ? (
+                <InfoRow
+                  label={t("payroll.leaveDeductionTotal")}
+                  value={formatMinor(state.data.totals.leaveDeductionMinor)}
+                />
+              ) : null}
               <InfoRow
                 label={t("payroll.net")}
                 value={formatMinor(state.data.totals.netPayMinor)}
@@ -433,7 +445,7 @@ function PayrollSettingsForm({
         // Remount on each loaded value so the editor's useState initializer seeds from the server once,
         // without a setState-during-render or a set-state-in-effect.
         <SettingsEditor
-          key={`${state.data.normalHours}:${state.data.shiftDurationHours}`}
+          key={`${state.data.normalHours}:${state.data.shiftDurationHours}:${state.data.leaveGraceMinutes}:${state.data.leaveDeductionPerHourMinor}`}
           client={client}
           initial={state.data}
           onSaved={reload}
@@ -456,18 +468,39 @@ function SettingsEditor({
   const toast = useToast();
   const [normalHours, setNormalHours] = useState(String(initial.normalHours));
   const [shiftHours, setShiftHours] = useState(String(initial.shiftDurationHours));
+  const [grace, setGrace] = useState(String(initial.leaveGraceMinutes));
+  const [leaveRate, setLeaveRate] = useState((initial.leaveDeductionPerHourMinor / 100).toFixed(2));
   const [busy, setBusy] = useState(false);
 
   async function onSave() {
     const nh = Number(normalHours);
     const sh = Number(shiftHours);
-    if (!Number.isFinite(nh) || nh <= 0 || !Number.isFinite(sh) || sh <= 0) {
+    const graceMinutes = Number(grace);
+    const rate =
+      leaveRate.trim() === "" || Number(leaveRate) === 0
+        ? { ok: true as const, amountMinor: 0 }
+        : parseMoneyInput(leaveRate);
+    if (
+      !Number.isFinite(nh) ||
+      nh <= 0 ||
+      !Number.isFinite(sh) ||
+      sh <= 0 ||
+      !Number.isInteger(graceMinutes) ||
+      graceMinutes < 0 ||
+      graceMinutes > 1440 ||
+      !rate.ok
+    ) {
       toast.error(t("payroll.errSettings"));
       return;
     }
     setBusy(true);
     try {
-      await client.updatePayrollSettings({ normalHours: nh, shiftDurationHours: sh });
+      await client.updatePayrollSettings({
+        normalHours: nh,
+        shiftDurationHours: sh,
+        leaveGraceMinutes: graceMinutes,
+        leaveDeductionPerHourMinor: rate.amountMinor,
+      });
       toast.success(t("payroll.settingsSavedToast"));
       onSaved();
     } catch (error) {
@@ -490,6 +523,18 @@ function SettingsEditor({
         value={shiftHours}
         onChangeText={setShiftHours}
         testID="payroll-shift-hours"
+      />
+      <NumberField
+        label={t("payroll.leaveGrace")}
+        value={grace}
+        onChangeText={setGrace}
+        testID="payroll-leave-grace"
+      />
+      <NumberField
+        label={t("payroll.leaveDeductionPerHour")}
+        value={leaveRate}
+        onChangeText={setLeaveRate}
+        testID="payroll-leave-deduction"
       />
       <PrimaryButton
         label={busy ? t("common.saving") : t("common.saveChanges")}

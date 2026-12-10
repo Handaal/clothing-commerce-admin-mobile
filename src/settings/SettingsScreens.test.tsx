@@ -30,6 +30,9 @@ import {
   register,
 } from "./test-fixtures";
 
+// The licence rows read the session; their own tests live in src/licence.
+vi.mock("../licence/Licence", () => ({ LicenceNotice: () => null, LicenceRows: () => null }));
+
 const noop = () => {};
 afterEach(() => cleanup());
 

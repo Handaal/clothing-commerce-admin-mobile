@@ -963,29 +963,50 @@ export function HeaderIconButton({
   );
 }
 
+/**
+ * A lightweight action. `variant="outline"` draws a bordered, button-shaped chip — use it when
+ * several actions sit side by side so each reads as its own tappable button. `tone="danger"`
+ * marks destructive actions (delete/remove) in the danger colour.
+ */
 export function TextButton({
   label,
   onPress,
   icon,
   testID,
+  variant = "plain",
+  tone = "default",
 }: {
   label: string;
   onPress: () => void;
   icon?: AppIconName;
   testID?: string;
+  variant?: "plain" | "outline";
+  tone?: "default" | "danger";
 }) {
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
+  const outline = variant === "outline";
+  const danger = tone === "danger";
+  const tint = danger ? colors.danger : colors.brand;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      style={styles.textButton}
+      style={({ pressed }) => [
+        styles.textButton,
+        outline && styles.textButtonOutline,
+        outline && danger && styles.textButtonOutlineDanger,
+        pressed && styles.buttonPressed,
+      ]}
     >
       {/* Arrows/chevrons mirror in Arabic so "back" still points toward where you came from. */}
-      {icon ? <AppIcon name={directionalIcon(icon, isRTL)} size={18} color={colors.brand} /> : null}
-      <Text style={[styles.textButtonLabel, readingDirection(isRTL)]}>{label}</Text>
+      {icon ? (
+        <AppIcon name={directionalIcon(icon, isRTL)} size={outline ? 16 : 18} color={tint} />
+      ) : null}
+      <Text style={[styles.textButtonLabel, { color: tint }, readingDirection(isRTL)]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -2352,6 +2373,18 @@ const useStyles = createThemedStyles((colors) => {
       alignItems: "center",
       gap: spacing.sm,
       paddingVertical: spacing.sm,
+    },
+    textButtonOutline: {
+      gap: spacing.xs + 2,
+      paddingHorizontal: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: radius.sm,
+      backgroundColor: colors.surfaceRaised,
+    },
+    textButtonOutlineDanger: {
+      borderColor: colors.dangerBorder,
+      backgroundColor: colors.dangerSoft,
     },
     textButtonLabel: {
       flexShrink: 1,

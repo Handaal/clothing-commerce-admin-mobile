@@ -6,6 +6,7 @@ import { useI18n } from "../i18n";
 import { tenantDisplayName } from "../tenant/presentation";
 import {
   Body,
+  Checkbox,
   InfoRow,
   NumberField,
   PrimaryButton,
@@ -33,6 +34,14 @@ import { SettingsSection } from "./SettingsCommon";
 
 type SaveState = { status: "idle" | "saving" } | { status: "error"; error: unknown };
 
+const DISCOUNT_LIMITS = [0, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100];
+
+export function discountLimitLabel(t: ReturnType<typeof useI18n>["t"], percent: number): string {
+  if (percent >= 100) return t("set.discountLimitNone");
+  if (percent <= 0) return t("set.discountLimitZero");
+  return t("set.discountLimitPercent", { percent });
+}
+
 export function BusinessForm({
   value,
   onSave,
@@ -51,6 +60,9 @@ export function BusinessForm({
     taxIdentifier: value.taxIdentifier,
     // Currency is locked to the single operating currency; the field below is read-only.
     defaultCurrency: OPERATING_CURRENCY,
+    businessDayStartHour: value.businessDayStartHour,
+    cashierDiscountLimitPercent: value.cashierDiscountLimitPercent,
+    requireRefundApproval: value.requireRefundApproval,
   }));
   const [save, setSave] = useState<SaveState>({ status: "idle" });
   const valid = draft.displayName.trim() && draft.timezone.trim();
@@ -87,6 +99,35 @@ export function BusinessForm({
         value={draft.timezone}
         onChangeText={(v) => setDraft({ ...draft, timezone: v })}
         testID="business-timezone"
+      />
+      <SelectField
+        label={t("set.businessDayStart")}
+        options={Array.from({ length: 24 }, (_, hour) => ({
+          value: String(hour),
+          label:
+            hour === 0 ? t("set.businessDayStartCalendar") : `${String(hour).padStart(2, "0")}:00`,
+        }))}
+        selected={String(draft.businessDayStartHour)}
+        onSelect={(v) => setDraft({ ...draft, businessDayStartHour: Number(v) })}
+        testIDPrefix="business-day-start"
+      />
+      <Body testID="business-day-start-hint">{t("set.businessDayStartHint")}</Body>
+      <SelectField
+        label={t("set.discountLimit")}
+        options={DISCOUNT_LIMITS.map((percent) => ({
+          value: String(percent),
+          label: discountLimitLabel(t, percent),
+        }))}
+        selected={String(draft.cashierDiscountLimitPercent)}
+        onSelect={(v) => setDraft({ ...draft, cashierDiscountLimitPercent: Number(v) })}
+        testIDPrefix="business-discount-limit"
+      />
+      <Body>{t("set.discountLimitHint")}</Body>
+      <Checkbox
+        checked={draft.requireRefundApproval}
+        onChange={(next) => setDraft({ ...draft, requireRefundApproval: next })}
+        label={t("set.refundApproval")}
+        testID="business-refund-approval"
       />
       <TextField
         label={t("set.country")}

@@ -24,6 +24,7 @@ import {
   ReadOnlyChip,
 } from "../ui/components";
 import { t, useI18n } from "../i18n";
+import { ArabicTextSection } from "../storefront/ArabicTextSection";
 import { DateTimeField } from "../ui/DatePicker";
 import { parseDateTime } from "../ui/date-picker-model";
 import type { AppIconName } from "../ui/Icon";
@@ -293,6 +294,9 @@ export function PromotionForm({
           </>
         ) : null}
       </Section>
+      {initial ? (
+        <ArabicTextSection client={client} entityType="promotion" entityId={initial.id} />
+      ) : null}
 
       <Section title={t("promoForm.sectionBenefit")} icon="sale-outline">
         <SelectField

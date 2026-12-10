@@ -59,8 +59,9 @@ export const setupEnglish = {
   "setup.savedHint": "Every step is saved. You can stop and continue here or on the POS.",
 
   // ─── Business ───
-  "setup.codeTitle": "Setup code",
-  "setup.codeHint": "The one-time code you received with the system.",
+  "setup.codeTitle": "Activation key",
+  "setup.codeHint":
+    "Send the machine code above to Shifted; paste the activation key they send back.",
   "setup.businessName": "Business name",
   "setup.legalName": "Legal name",
   "setup.phone": "Phone",
@@ -90,8 +91,8 @@ export const setupEnglish = {
   "setup.err.pin": "Use digits only, at least 4.",
   "setup.err.match": "The two entries are different.",
   "setup.err.email": "Enter a valid email, or leave it empty.",
-  "setup.err.code": "The setup code is not correct. Check it and try again.",
-  "setup.err.notConfigured": "The setup code isn't ready on the service yet. Ask your installer.",
+  "setup.err.code":
+    "That activation key is not valid for this computer. Check it, or ask Shifted for a new one.",
   "setup.err.taken": "The business was already created. Sign in to continue.",
   "setup.err.invalid": "Some details were not accepted. Change them and try again.",
   "setup.err.failed": "We couldn't finish. Check your connection, then try again.",
@@ -267,8 +268,8 @@ export const setupArabic: Record<keyof typeof setupEnglish, string> = {
   "setup.required": "هذا الحقل مطلوب.",
   "setup.savedHint": "تُحفظ كل خطوة. يمكنك التوقف والمتابعة هنا أو من نقطة البيع.",
 
-  "setup.codeTitle": "رمز الإعداد",
-  "setup.codeHint": "الرمز الذي استلمته مع النظام، ويُستخدم مرة واحدة.",
+  "setup.codeTitle": "مفتاح التفعيل",
+  "setup.codeHint": "أرسل رمز الجهاز الظاهر أعلاه إلى Shifted، ثم الصق مفتاح التفعيل الذي يرسلونه.",
   "setup.businessName": "اسم النشاط التجاري",
   "setup.legalName": "الاسم القانوني",
   "setup.phone": "الهاتف",
@@ -299,8 +300,7 @@ export const setupArabic: Record<keyof typeof setupEnglish, string> = {
   "setup.err.pin": "استخدم أرقاماً فقط، 4 على الأقل.",
   "setup.err.match": "الإدخالان غير متطابقين.",
   "setup.err.email": "أدخل بريداً صحيحاً أو اترك الحقل فارغاً.",
-  "setup.err.code": "رمز الإعداد غير صحيح. راجعه وحاول مجدداً.",
-  "setup.err.notConfigured": "رمز الإعداد غير جاهز على الخدمة بعد. تواصل مع من ركّب النظام.",
+  "setup.err.code": "مفتاح التفعيل غير صالح لهذا الجهاز. راجعه أو اطلب مفتاحًا جديدًا من Shifted.",
   "setup.err.taken": "تم إنشاء النشاط التجاري بالفعل. سجّل الدخول للمتابعة.",
   "setup.err.invalid": "لم تُقبل بعض البيانات. عدّلها وحاول مجدداً.",
   "setup.err.failed": "تعذّر الإكمال. تحقق من الاتصال ثم حاول مجدداً.",

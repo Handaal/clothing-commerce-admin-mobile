@@ -12,6 +12,7 @@ import {
 import { deviceImagePicker } from "../catalog/device-image-picker";
 import { getPublicMediaBaseUrl } from "../config/env";
 import { useI18n } from "../i18n";
+import { ArabicTextSection } from "./ArabicTextSection";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import {
   AsyncBlock,
@@ -59,7 +60,9 @@ export type StorefrontContentClient = Pick<
   | "listProducts"
   | "listCollections"
   | "listProductMedia"
->;
+> &
+  // SDK 0.73: the hero's Arabic text (optional so narrow fakes still fit).
+  Partial<Pick<TenantCommerceClient, "listStorefrontTranslations" | "updateStorefrontTranslation">>;
 
 /**
  * Home-page editor: the hero (eyebrow, headline, subtitle, button, image) and the curated featured
@@ -429,6 +432,7 @@ function ContentEditor({
           />
         ) : null}
       </FormSection>
+      <ArabicTextSection client={client} entityType="home" entityId="home" />
 
       <FormSection title={t("sfContent.featuredSection")} icon="star-outline">
         <Body>{t("sfContent.featuredHelp")}</Body>

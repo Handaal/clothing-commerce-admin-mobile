@@ -18,6 +18,7 @@ function shift(id: string, patch: Partial<CashShift>): CashShift {
     branchName: "Main",
     currency: "EGP",
     status: "closed",
+    overdue: false,
     openedAt: "2026-12-08T09:00:00.000Z",
     openedByMembershipId: "2a000012-0000-4000-8000-000000000002",
     openedByName: "Mona",
@@ -34,6 +35,9 @@ function shift(id: string, patch: Partial<CashShift>): CashShift {
     cashRefundsMinor: 5_000,
     expectedCashMinor: 75_000,
     differenceMinor: 0,
+    cashInMinor: 0,
+    cashOutMinor: 0,
+    movements: [],
     ...patch,
   };
 }

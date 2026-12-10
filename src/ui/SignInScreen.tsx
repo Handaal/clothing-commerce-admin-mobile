@@ -23,6 +23,7 @@ import { LanguageToggle } from "./LanguageToggle";
 import { radius, spacing } from "./theme";
 import { useAsync } from "./useAsync";
 import { createThemedStyles } from "./useTheme";
+import { NotActivatedScreen } from "../licence/Licence";
 
 /**
  * Signed out: an installation nobody has set up opens the one-time setup; every other state signs in. If the
@@ -30,8 +31,9 @@ import { createThemedStyles } from "./useTheme";
  */
 export function SignedOutScreen() {
   const { t } = useI18n();
-  const { getInstallationSetup } = useSession();
+  const { getInstallationSetup, getLicenseStatus } = useSession();
   const setup = useAsync(getInstallationSetup);
+  const licence = useAsync(getLicenseStatus);
   if (setup.state.status === "loading")
     return (
       <Screen>
@@ -40,6 +42,17 @@ export function SignedOutScreen() {
     );
   if (setup.state.status === "success" && setup.state.data.phase === "new")
     return <BusinessSetupScreen onExists={setup.reload} />;
+  // SDK 0.72: an installed shop with no valid key. The key is entered on the POS.
+  if (licence.state.status === "success" && !licence.state.data.activated)
+    return (
+      <NotActivatedScreen
+        status={licence.state.data}
+        onRetry={() => {
+          licence.reload();
+          setup.reload();
+        }}
+      />
+    );
   return (
     <SignInScreen
       continueSetup={setup.state.status === "success" && setup.state.data.phase === "in_progress"}

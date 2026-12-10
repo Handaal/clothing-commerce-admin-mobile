@@ -25,10 +25,10 @@ import {
   SectionHeading,
   Surface,
   SurfaceRow,
-  TextButton,
   TextField,
   Title,
 } from "../ui/components";
+import { RowMenu } from "../ui/RowMenu";
 import { useAsync } from "../ui/useAsync";
 import { DateField } from "../ui/DatePicker";
 import { todayIsoDay } from "../ui/date-picker-model";
@@ -327,18 +327,26 @@ function ReminderRow({
       {reminder.lastRemindedAt ? (
         <Body>{t("custBal.remindedAt", { when: formatDateTime(reminder.lastRemindedAt) })}</Body>
       ) : null}
-      <View style={{ flexDirection: "row", gap: 16 }}>
-        <TextButton
-          label={t("custBal.markDone")}
-          icon="check"
-          testID={`customer-reminder-done-${reminder.id}`}
-          onPress={() => done.submit(null)}
-        />
-        <TextButton
-          label={t("custBal.delete")}
-          icon="trash-can-outline"
-          testID={`customer-reminder-delete-${reminder.id}`}
-          onPress={() => remove.submit(null)}
+      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+        <RowMenu
+          testID={`customer-reminder-menu-${reminder.id}`}
+          items={[
+            {
+              key: "done",
+              label: t("custBal.markDone"),
+              icon: "check",
+              testID: `customer-reminder-done-${reminder.id}`,
+              onPress: () => done.submit(null),
+            },
+            {
+              key: "delete",
+              label: t("custBal.delete"),
+              icon: "trash-can-outline",
+              danger: true,
+              testID: `customer-reminder-delete-${reminder.id}`,
+              onPress: () => remove.submit(null),
+            },
+          ]}
         />
       </View>
     </SurfaceRow>

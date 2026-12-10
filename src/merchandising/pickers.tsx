@@ -19,6 +19,7 @@ import {
   SurfaceRow,
   TextButton,
 } from "../ui/components";
+import { RowMenu } from "../ui/RowMenu";
 import { spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync, type AsyncState } from "../ui/useAsync";
@@ -103,14 +104,27 @@ export function MultiPicker<T extends { id: string; name: string }>({
                 <Text style={styles.name} numberOfLines={1}>
                   {byId.get(id)?.name ?? t("merch.unavailableItem")}
                 </Text>
-                {index > 0 ? (
-                  <TextButton
-                    label={t("merch.moveUp")}
-                    icon="arrow-up"
-                    onPress={() => moveUp(index)}
-                  />
-                ) : null}
-                <TextButton label={t("merch.remove")} onPress={() => toggle(id, false)} />
+                <RowMenu
+                  testID={`${testIDPrefix}-selected-${id}-menu`}
+                  title={byId.get(id)?.name}
+                  items={[
+                    index > 0 && {
+                      key: "up",
+                      label: t("merch.moveUp"),
+                      icon: "arrow-up",
+                      testID: `${testIDPrefix}-selected-${id}-up`,
+                      onPress: () => moveUp(index),
+                    },
+                    {
+                      key: "remove",
+                      label: t("merch.remove"),
+                      icon: "close",
+                      danger: true,
+                      testID: `${testIDPrefix}-selected-${id}-remove`,
+                      onPress: () => toggle(id, false),
+                    },
+                  ]}
+                />
               </View>
             </SurfaceRow>
           ))}

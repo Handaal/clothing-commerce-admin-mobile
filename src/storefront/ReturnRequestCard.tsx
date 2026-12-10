@@ -221,6 +221,7 @@ export function ReturnRequestCard({
       <View style={styles.links}>
         {chat ? (
           <TextButton
+            variant="outline"
             label={t("returnReq.chat")}
             icon="whatsapp"
             testID={`return-request-chat-${request.reference}`}
@@ -229,6 +230,7 @@ export function ReturnRequestCard({
         ) : null}
         {onOpenOrder ? (
           <TextButton
+            variant="outline"
             label={t("returnReq.openOrder", { order: request.orderNumber })}
             icon="receipt-text-outline"
             onPress={() => onOpenOrder(request.orderId)}

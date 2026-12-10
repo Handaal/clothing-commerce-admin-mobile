@@ -14,6 +14,8 @@ import {
   ReceiptDesignSchema,
 } from "@shifted/clothing-commerce-sdk";
 
+import { setBusinessDayStartHour } from "../reporting/date-range";
+
 import { collectAllPages } from "../commerce/pagination";
 import { secureIdempotencyKey } from "../inventory/idempotency";
 import type {
@@ -165,6 +167,9 @@ export function resolveSettingsAdapter(client: TenantCommerceClient): SettingsAd
             countryCode: nullIfBlank(draft.country),
             taxIdentifier: nullIfBlank(draft.taxIdentifier),
             defaultCurrency: draft.defaultCurrency,
+            businessDayStartHour: draft.businessDayStartHour,
+            cashierDiscountLimitPercent: draft.cashierDiscountLimitPercent,
+            requireRefundApproval: draft.requireRefundApproval,
             idempotencyKey,
           }),
         ),
@@ -500,6 +505,7 @@ export function resolveSettingsAdapter(client: TenantCommerceClient): SettingsAd
 }
 
 function mapBusiness(dto: SdkBusinessSettings): BusinessSettings {
+  setBusinessDayStartHour(dto.businessDayStartHour ?? 0);
   return {
     id: dto.id,
     slug: dto.slug,
@@ -511,6 +517,9 @@ function mapBusiness(dto: SdkBusinessSettings): BusinessSettings {
     country: blankIfNull(dto.countryCode),
     taxIdentifier: blankIfNull(dto.taxIdentifier),
     defaultCurrency: dto.defaultCurrency,
+    businessDayStartHour: dto.businessDayStartHour ?? 0,
+    cashierDiscountLimitPercent: dto.cashierDiscountLimitPercent ?? 100,
+    requireRefundApproval: dto.requireRefundApproval ?? false,
   };
 }
 
