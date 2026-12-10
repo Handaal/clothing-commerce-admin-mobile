@@ -176,7 +176,7 @@ export function DeliveryFeesScreen({
     return (
       <ScrollScreen>
         {header}
-        <LoadingBlock label={t("dlv.loading")} />
+        <LoadingBlock variant="detail" label={t("dlv.loading")} />
       </ScrollScreen>
     );
   }
@@ -261,7 +261,7 @@ function BrandDeliveryEditor({
   const load = useCallback(() => client.getStorefrontDeliverySettings(brandId), [client, brandId]);
   const { state, reload } = useAsync<StorefrontDeliverySettings>(load);
 
-  if (state.status === "loading") return <LoadingBlock label={t("dlv.loading")} />;
+  if (state.status === "loading") return <LoadingBlock variant="detail" label={t("dlv.loading")} />;
   if (state.status === "error") {
     return (
       <Notice

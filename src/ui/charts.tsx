@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
+import { GrowBar } from "./animated";
 import { radius, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
 
@@ -47,14 +48,13 @@ export function ColumnChart({
         </Text>
       </View>
       <View style={[styles.columns, { height }]}>
-        {points.map((point) => (
+        {points.map((point, index) => (
           <View key={point.key} style={styles.columnSlot}>
-            <View
-              style={[
-                styles.column,
-                point === best && styles.columnBest,
-                { height: Math.max(3, (Math.max(0, point.value) / peak) * height) },
-              ]}
+            <GrowBar
+              axis="height"
+              index={index}
+              size={Math.max(3, (Math.max(0, point.value) / peak) * height)}
+              style={[styles.column, point === best && styles.columnBest]}
             />
           </View>
         ))}
@@ -100,7 +100,7 @@ export function ShareBars({
   const total = sorted.reduce((sum, row) => sum + Math.max(0, row.value), 0);
   return (
     <View testID={testID} style={styles.shareList}>
-      {visible.map((row) => {
+      {visible.map((row, index) => {
         const share = total > 0 ? Math.round((Math.max(0, row.value) / total) * 100) : 0;
         return (
           <View
@@ -118,8 +118,11 @@ export function ShareBars({
               </Text>
             </View>
             <View style={styles.shareTrack}>
-              <View
-                style={[styles.shareFill, { width: `${(Math.max(0, row.value) / peak) * 100}%` }]}
+              <GrowBar
+                axis="width"
+                index={index}
+                size={(Math.max(0, row.value) / peak) * 100}
+                style={styles.shareFill}
               />
             </View>
             <Text numberOfLines={1} style={styles.shareDetail}>

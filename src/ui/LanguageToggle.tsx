@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { LOCALE_LABELS, LOCALES, useI18n } from "../i18n";
 import { translate } from "../i18n/translate";
@@ -6,6 +6,7 @@ import { FormSection } from "./components";
 import { radius, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
 import { useToast } from "./Toast";
+import { PressableScale } from "./PressableScale";
 
 /**
  * Device-local language picker (English ⇄ العربية). Switching flips the whole app's writing direction
@@ -27,7 +28,7 @@ export function LanguageToggle() {
         {LOCALES.map((code) => {
           const active = code === locale;
           return (
-            <Pressable
+            <PressableScale
               key={code}
               testID={`language-${code}`}
               accessibilityRole="radio"
@@ -47,7 +48,7 @@ export function LanguageToggle() {
               <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
                 {LOCALE_LABELS[code]}
               </Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </View>

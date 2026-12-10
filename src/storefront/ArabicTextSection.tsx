@@ -14,7 +14,14 @@ import { useCallback, useState } from "react";
 import { useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { describePromotionWriteError } from "../promotions/write-errors";
-import { FormSection, Notice, PrimaryButton, SkeletonRows, TextField } from "../ui/components";
+import {
+  FormSection,
+  Notice,
+  PrimaryButton,
+  SkeletonRows,
+  TextField,
+  useUnsavedChangesBar,
+} from "../ui/components";
 import { useToast } from "../ui/Toast";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
@@ -152,6 +159,13 @@ function ArabicTextEditor({
 
   const saving = mutation.state.status === "submitting";
   const dirty = isTranslationFormDirty(entityType, form, saved);
+  useUnsavedChangesBar({
+    dirty,
+    saving,
+    message: t("common.unsavedChanges"),
+    saveLabel: t("arabicText.save"),
+    onSave: save,
+  });
 
   return (
     <FormSection

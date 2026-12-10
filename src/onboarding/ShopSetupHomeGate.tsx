@@ -37,7 +37,7 @@ function SetupStatusGate({
           <PrimaryButton label={t("common.retry")} onPress={reload} />
         </>
       ) : (
-        <LoadingBlock label={t("setup.loading")} />
+        <LoadingBlock variant="page" label={t("setup.loading")} />
       )}
     </ScrollScreen>
   );

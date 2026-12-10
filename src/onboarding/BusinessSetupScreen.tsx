@@ -170,7 +170,7 @@ export function BusinessSetupScreen({ onExists }: { onExists: () => void }) {
     <ScrollScreen fixedHeader={<SetupProgressLine active="business" done={[]} />}>
       {state.status === "submitting" ? (
         <SetupStage key="creating" id="business">
-          <LoadingBlock label={t("setup.creating")} />
+          <LoadingBlock variant="page" label={t("setup.creating")} />
         </SetupStage>
       ) : state.status === "error" ? (
         <SetupStage key="failed" id="business">

@@ -24,9 +24,11 @@ import {
   Title,
 } from "../ui/components";
 import { AppIcon, type AppIconName } from "../ui/Icon";
+import { SuccessMark } from "../ui/animated";
 import { spacing } from "../ui/theme";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
+import { useTheme } from "../ui/useTheme";
 import { SetupProgressLine, SetupStage } from "./SetupProgressLine";
 import { BusinessStage, ShopStage, TillsStage } from "./SetupStages";
 import { TeamStage } from "./TeamStage";
@@ -35,6 +37,7 @@ import { firstUnfinishedStage, savedStages, SETUP_STAGES } from "./setup-steps";
 /** Continues the one-time setup. Every stage is saved on the server, so either app can pick it up. */
 export function ShopSetupWizard({ client }: { client: TenantCommerceClient }) {
   const { t } = useI18n();
+  const { colors } = useTheme();
   const router = useRouter();
   const session = useSession();
   const producer = useCallback(() => client.getShopSetup(), [client]);
@@ -76,6 +79,11 @@ export function ShopSetupWizard({ client }: { client: TenantCommerceClient }) {
 
   const data = read.state.status === "success" ? (snapshot ?? read.state.data) : null;
   const active = selected ?? (data ? firstUnfinishedStage(data) : "business");
+  // Which way the owner moved, so the next stage slides in from ahead (or back from behind).
+  const activeIndex = SETUP_STAGES.indexOf(active);
+  const [travel, setTravel] = useState({ index: activeIndex, forward: true });
+  if (travel.index !== activeIndex)
+    setTravel({ index: activeIndex, forward: activeIndex > travel.index });
   const busy = save.state.status === "submitting" || finish.state.status === "submitting";
   const error =
     save.state.status === "error"
@@ -112,7 +120,7 @@ export function ShopSetupWizard({ client }: { client: TenantCommerceClient }) {
             <PrimaryButton label={t("common.retry")} onPress={refresh} />
           </>
         ) : (
-          <LoadingBlock label={t("setup.loading")} />
+          <LoadingBlock variant="page" label={t("setup.loading")} />
         )}
       </ScrollScreen>
     );
@@ -121,7 +129,12 @@ export function ShopSetupWizard({ client }: { client: TenantCommerceClient }) {
     return (
       <ScrollScreen fixedHeader={line}>
         <View style={{ alignItems: "center", padding: spacing.lg }}>
-          <AppIcon name="check-decagram" size={58} />
+          <SuccessMark
+            testID="setup-done-mark"
+            color={colors.success}
+            softColor={colors.successSoft}
+            tickColor={colors.onBrand}
+          />
         </View>
         <Title testID="setup-done">{t("setup.doneTitle")}</Title>
         <Body>{t("setup.doneBody")}</Body>
@@ -135,9 +148,9 @@ export function ShopSetupWizard({ client }: { client: TenantCommerceClient }) {
   const index = SETUP_STAGES.indexOf(active);
   return (
     <ScrollScreen fixedHeader={line}>
-      <SetupStage key={active} id={active}>
+      <SetupStage key={active} id={active} forward={travel.forward}>
         {busy ? (
-          <LoadingBlock label={t("setup.saving")} />
+          <LoadingBlock variant="page" label={t("setup.saving")} />
         ) : error ? (
           <>
             <Notice

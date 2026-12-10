@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, useI18n } from "../i18n";
 import { formatDate, formatDateTime } from "../i18n/format-date";
@@ -23,6 +23,8 @@ import { haptic } from "./haptics";
 import { AppIcon } from "./Icon";
 import { layout, radius, shadows, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
+import { BottomSheet } from "./BottomSheet";
+import { PressableScale } from "./PressableScale";
 
 /*
  * Themed date pickers that replace every typed "YYYY-MM-DD" field (the POS DatePicker's mobile twin).
@@ -395,7 +397,7 @@ export function DateTimeField({
             {quickTimes.map((option) => {
               const active = option.hour === hour && option.minute === minute;
               return (
-                <Pressable
+                <PressableScale
                   key={option.label}
                   testID={
                     testID ? `${testID}-time-${pad(option.hour)}-${pad(option.minute)}` : undefined
@@ -415,7 +417,7 @@ export function DateTimeField({
                   <Text style={[styles.quickTimeText, active && styles.quickTimeTextOn]}>
                     {option.label}
                   </Text>
-                </Pressable>
+                </PressableScale>
               );
             })}
           </View>
@@ -480,7 +482,7 @@ function Trigger({
 }) {
   const { styles, colors } = useStyles();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -499,7 +501,7 @@ function Trigger({
         {text ?? placeholder}
       </Text>
       <AppIcon name="chevron-down" size={20} color={colors.inkSubtle} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -521,41 +523,38 @@ function PickerSheet({
   const { styles, colors } = useStyles();
   const { t, dir } = useI18n();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} accessibilityLabel={t("common.close")} onPress={onClose}>
-        {/* Inner presses are swallowed so tapping the sheet never dismisses it. */}
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      overlayStyle={styles.overlay}
+      overlayLabel={t("common.close")}
+      testID={testID ? `${testID}-sheet` : undefined}
+      sheetStyle={[styles.sheet, { direction: dir }]}
+    >
+      <View style={styles.sheetHeader}>
+        <Text numberOfLines={1} style={styles.sheetTitle}>
+          {title}
+        </Text>
         <Pressable
-          testID={testID ? `${testID}-sheet` : undefined}
-          style={[styles.sheet, { direction: dir }]}
-          onPress={() => {}}
+          testID={testID ? `${testID}-close` : undefined}
+          accessibilityRole="button"
+          accessibilityLabel={t("common.close")}
+          hitSlop={8}
+          onPress={onClose}
+          style={({ pressed }) => [styles.sheetClose, pressed && styles.pressed]}
         >
-          <View style={styles.grabber} />
-          <View style={styles.sheetHeader}>
-            <Text numberOfLines={1} style={styles.sheetTitle}>
-              {title}
-            </Text>
-            <Pressable
-              testID={testID ? `${testID}-close` : undefined}
-              accessibilityRole="button"
-              accessibilityLabel={t("common.close")}
-              hitSlop={8}
-              onPress={onClose}
-              style={({ pressed }) => [styles.sheetClose, pressed && styles.pressed]}
-            >
-              <AppIcon name="close" size={22} color={colors.inkMuted} />
-            </Pressable>
-          </View>
-          <ScrollView
-            style={styles.sheetBody}
-            contentContainerStyle={styles.sheetBodyContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {children}
-          </ScrollView>
-          <View style={styles.sheetFooter}>{footer}</View>
+          <AppIcon name="close" size={22} color={colors.inkMuted} />
         </Pressable>
-      </Pressable>
-    </Modal>
+      </View>
+      <ScrollView
+        style={styles.sheetBody}
+        contentContainerStyle={styles.sheetBodyContent}
+        showsVerticalScrollIndicator={false}
+      >
+        {children}
+      </ScrollView>
+      <View style={styles.sheetFooter}>{footer}</View>
+    </BottomSheet>
   );
 }
 
@@ -574,7 +573,7 @@ function SheetAction({
 }) {
   const { styles } = useStyles();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
@@ -588,7 +587,7 @@ function SheetAction({
       ]}
     >
       <Text style={[styles.actionText, primary && styles.actionTextPrimary]}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -913,13 +912,6 @@ const useStyles = createThemedStyles((colors) => {
       borderWidth: 1,
       borderColor: colors.border,
       ...shadows.raised,
-    },
-    grabber: {
-      alignSelf: "center",
-      width: 40,
-      height: 4,
-      borderRadius: radius.pill,
-      backgroundColor: colors.borderStrong,
     },
     sheetHeader: {
       flexDirection: "row",

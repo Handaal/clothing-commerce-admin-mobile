@@ -21,7 +21,7 @@ import {
   type TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
@@ -38,6 +38,7 @@ import {
   TextButton,
   TextField,
   Toggle,
+  UnsavedChangesBar,
 } from "../ui/components";
 import { RowMenu } from "../ui/RowMenu";
 import { radius, spacing, typography } from "../ui/theme";
@@ -45,6 +46,7 @@ import { createThemedStyles } from "../ui/useTheme";
 import { useToast } from "../ui/Toast";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
+import { PressableScale } from "../ui/PressableScale";
 
 export type SiteTextClient = Pick<
   TenantCommerceClient,
@@ -129,7 +131,7 @@ function SiteTextLoader({
     return (
       <ScrollScreen>
         {header}
-        <LoadingBlock label={t("siteText.loading")} />
+        <LoadingBlock variant="detail" label={t("siteText.loading")} />
       </ScrollScreen>
     );
   }
@@ -243,7 +245,19 @@ function SiteTextEditor({
       : siteTextPlaceholder(key, form);
 
   return (
-    <ScrollScreen>
+    <ScrollScreen
+      persistentAction={
+        dirty ? (
+          <UnsavedChangesBar
+            testID="site-text-unsaved-bar"
+            message={t("siteText.unsaved")}
+            saveLabel={saving ? t("siteText.saving") : t("siteText.save")}
+            saving={saving}
+            onSave={save}
+          />
+        ) : undefined
+      }
+    >
       {header}
       {/* Languages card: the shopper-facing Arabic switch (SDK 0.75, off = English only) and which
           website's text is being edited below. */}
@@ -272,7 +286,7 @@ function SiteTextEditor({
             {(["en", "ar"] as const).map((l) => {
               const active = editing === l;
               return (
-                <Pressable
+                <PressableScale
                   key={l}
                   testID={`site-text-language-${l}`}
                   accessibilityRole="radio"
@@ -299,7 +313,7 @@ function SiteTextEditor({
                       <Text style={styles.badgeText}>{t("siteText.arabicHidden")}</Text>
                     </View>
                   ) : null}
-                </Pressable>
+                </PressableScale>
               );
             })}
           </View>

@@ -1,6 +1,6 @@
 import type { MeContextResponse, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { classifyCommerceError } from "../commerce/errors";
 import { OPERATING_CURRENCY } from "../commerce/currency";
@@ -41,6 +41,7 @@ import {
 } from "./receive-new-stock";
 import { useInventoryJournal } from "./useInventoryJournal";
 import { describeInventoryWriteError } from "./write-errors";
+import { PressableScale } from "../ui/PressableScale";
 
 export interface ReceiveNewStockScreenProps {
   currency?: string;
@@ -641,7 +642,7 @@ function SizeGroup({
         {sizes.map((size) => {
           const active = selected.includes(size);
           return (
-            <Pressable
+            <PressableScale
               key={size}
               testID={`receive-size-${size}`}
               accessibilityRole="checkbox"
@@ -654,7 +655,7 @@ function SizeGroup({
               ]}
             >
               <Text style={[styles.sizeChipText, active && styles.sizeChipTextActive]}>{size}</Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </View>
@@ -677,7 +678,7 @@ function Stepper({
   const n = Number.parseInt(value, 10) || 0;
   return (
     <View style={styles.stepper}>
-      <Pressable
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel="−"
         testID={`${testID}-minus`}
@@ -685,7 +686,7 @@ function Stepper({
         style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}
       >
         <AppIcon name="minus" size={18} color={colors.brand} />
-      </Pressable>
+      </PressableScale>
       <TextInput
         testID={testID}
         accessibilityLabel={label}
@@ -695,7 +696,7 @@ function Stepper({
         inputMode="numeric"
         style={styles.stepperInput}
       />
-      <Pressable
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel="+"
         testID={`${testID}-plus`}
@@ -703,7 +704,7 @@ function Stepper({
         style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}
       >
         <AppIcon name="plus" size={18} color={colors.brand} />
-      </Pressable>
+      </PressableScale>
     </View>
   );
 }
@@ -737,7 +738,7 @@ function InlineAdd({
         placeholderTextColor={colors.inkSubtle}
         style={styles.inlineInput}
       />
-      <Pressable
+      <PressableScale
         testID={`${testID}-add`}
         accessibilityRole="button"
         disabled={busy || value.trim() === ""}
@@ -750,7 +751,7 @@ function InlineAdd({
       >
         <AppIcon name="plus" size={16} color={colors.brand} />
         <Text style={styles.inlineButtonText}>{label}</Text>
-      </Pressable>
+      </PressableScale>
     </View>
   );
 }

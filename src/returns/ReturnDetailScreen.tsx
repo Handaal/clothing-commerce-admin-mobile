@@ -79,7 +79,7 @@ export function ReturnDetailScreen({
           onBack={onBack}
         />
         <Divider />
-        <LoadingBlock label={t("returnDetail.loading")} />
+        <LoadingBlock variant="detail" label={t("returnDetail.loading")} />
       </ScrollScreen>
     );
   }

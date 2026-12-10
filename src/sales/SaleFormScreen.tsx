@@ -107,7 +107,7 @@ function EditSaleLoader(props: Parameters<typeof SaleFormScreen>[0] & { saleId: 
           icon="pencil-outline"
           onBack={props.onBack}
         />
-        <LoadingBlock label={t("sales.loading")} />
+        <LoadingBlock variant="detail" label={t("sales.loading")} />
       </ScrollScreen>
     );
   }

@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 
 import { directionalIcon, useI18n } from "../i18n";
+import { BottomSheet } from "./BottomSheet";
 import { ConfirmDialog } from "./components";
 import { haptic } from "./haptics";
 import { AppIcon, type AppIconName } from "./Icon";
 import { radius, shadows, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
+import { PressableScale } from "./PressableScale";
 
 export interface RowMenuItem {
   /** Stable key within the menu. */
@@ -59,7 +61,7 @@ export function RowMenu({
 
   return (
     <>
-      <Pressable
+      <PressableScale
         testID={testID}
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -74,70 +76,59 @@ export function RowMenu({
         ]}
       >
         <AppIcon name="pencil-outline" size={18} color={styles.brand.color} />
-      </Pressable>
+      </PressableScale>
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable
-          style={styles.overlay}
-          accessibilityLabel={t("common.cancel")}
-          onPress={() => setOpen(false)}
-        >
-          {/* Inner press is swallowed so tapping the sheet never dismisses it. */}
-          <Pressable
-            testID={testID ? `${testID}-sheet` : undefined}
-            accessibilityRole="menu"
-            style={[styles.sheet, { direction: dir }]}
-            onPress={() => {}}
-          >
-            {title ? (
-              <Text
-                style={[styles.title, { textAlign: isRTL ? "right" : "left" }]}
-                numberOfLines={2}
-              >
-                {title}
-              </Text>
-            ) : null}
-            {shown.map((item) => {
-              const tint = item.danger ? styles.danger.color : styles.ink.color;
-              return (
-                <Pressable
-                  key={item.key}
-                  testID={item.testID}
-                  accessibilityRole="menuitem"
-                  accessibilityState={{ disabled: Boolean(item.disabled) }}
-                  disabled={item.disabled}
-                  onPress={() => pick(item)}
-                  style={({ pressed }) => [
-                    styles.item,
-                    item.disabled && styles.disabled,
-                    pressed && styles.itemPressed,
-                  ]}
-                >
-                  {item.icon ? (
-                    <AppIcon name={directionalIcon(item.icon, isRTL)} size={20} color={tint} />
-                  ) : null}
-                  <Text
-                    style={[
-                      styles.itemLabel,
-                      { color: tint, writingDirection: isRTL ? "rtl" : "ltr" },
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-            <Pressable
-              testID={testID ? `${testID}-cancel` : undefined}
-              accessibilityRole="button"
-              onPress={() => setOpen(false)}
-              style={({ pressed }) => [styles.cancel, pressed && styles.itemPressed]}
+      <BottomSheet
+        visible={open}
+        onClose={() => setOpen(false)}
+        overlayStyle={styles.overlay}
+        overlayLabel={t("common.cancel")}
+        testID={testID ? `${testID}-sheet` : undefined}
+        accessibilityRole="menu"
+        sheetStyle={[styles.sheet, { direction: dir }]}
+      >
+        {title ? (
+          <Text style={[styles.title, { textAlign: isRTL ? "right" : "left" }]} numberOfLines={2}>
+            {title}
+          </Text>
+        ) : null}
+        {shown.map((item) => {
+          const tint = item.danger ? styles.danger.color : styles.ink.color;
+          return (
+            <PressableScale
+              scaleTo={0.985}
+              key={item.key}
+              testID={item.testID}
+              accessibilityRole="menuitem"
+              accessibilityState={{ disabled: Boolean(item.disabled) }}
+              disabled={item.disabled}
+              onPress={() => pick(item)}
+              style={({ pressed }) => [
+                styles.item,
+                item.disabled && styles.disabled,
+                pressed && styles.itemPressed,
+              ]}
             >
-              <Text style={styles.cancelLabel}>{t("common.cancel")}</Text>
-            </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
+              {item.icon ? (
+                <AppIcon name={directionalIcon(item.icon, isRTL)} size={20} color={tint} />
+              ) : null}
+              <Text
+                style={[styles.itemLabel, { color: tint, writingDirection: isRTL ? "rtl" : "ltr" }]}
+              >
+                {item.label}
+              </Text>
+            </PressableScale>
+          );
+        })}
+        <PressableScale
+          testID={testID ? `${testID}-cancel` : undefined}
+          accessibilityRole="button"
+          onPress={() => setOpen(false)}
+          style={({ pressed }) => [styles.cancel, pressed && styles.itemPressed]}
+        >
+          <Text style={styles.cancelLabel}>{t("common.cancel")}</Text>
+        </PressableScale>
+      </BottomSheet>
 
       {confirming?.confirm ? (
         <ConfirmDialog

@@ -9,14 +9,20 @@ import {
   meContext,
   orderList,
   orderListItem,
+  inventoryItem,
   productList,
   productListItem,
 } from "../test-support/fixtures";
+import { matchDestinations, searchDestinations } from "./destinations";
 import {
   GlobalSearchScreen,
+  codeMatchScore,
+  matchVariantCodes,
+  matchesAny,
   matchesOrder,
   matchesProduct,
   normalizeSearch,
+  toVariantCodes,
 } from "./GlobalSearchScreen";
 
 beforeEach(() => setLocale("en"));
@@ -44,6 +50,41 @@ describe("search matching", () => {
     expect(matchesProduct(product, "denim")).toBe(false);
   });
 
+  it("matches any text field, and phones only from four digits", () => {
+    expect(matchesAny("acme", ["Acme Textiles"])).toBe(true);
+    expect(matchesAny("1234", [], ["+20 100 123 4567"])).toBe(true);
+    expect(matchesAny("123", [], ["+20 100 123 4567"])).toBe(false);
+    expect(matchesAny("zz", [null, undefined])).toBe(false);
+  });
+
+  it("finds pages by their English or Arabic name, whatever the app language", () => {
+    const pages = searchDestinations(meContext(TENANT_A));
+    expect(matchDestinations(pages, "custom").map((page) => page.href)).toContain("/customers");
+    expect(matchDestinations(pages, "العملاء").map((page) => page.href)).toContain("/customers");
+    expect(matchDestinations(pages, "   ")).toEqual([]);
+  });
+
+  it("finds variants by SKU or barcode, whole codes first, stock summed per variant", () => {
+    const variants = toVariantCodes([
+      inventoryItem({ variantId: "v1", sku: "LS-001-M", barcode: "6221234567890", onHand: 2 }),
+      inventoryItem({
+        variantId: "v1",
+        sku: "LS-001-M",
+        barcode: "6221234567890",
+        onHand: 3,
+        inventoryLocationId: "loc-2",
+      }),
+      inventoryItem({ variantId: "v2", sku: "LS-001", barcode: null, onHand: 1 }),
+    ]);
+    expect(variants).toHaveLength(2);
+    expect(variants.find((v) => v.variantId === "v1")?.onHand).toBe(5);
+    expect(codeMatchScore(variants[0]!, "6221234567890")).toBe(2);
+    expect(codeMatchScore(variants[0]!, "4567")).toBe(1);
+    expect(codeMatchScore(variants[0]!, "45")).toBe(0);
+    expect(codeMatchScore(variants[0]!, "ls-001-m")).toBe(2);
+    expect(matchVariantCodes(variants, "LS-001").map((v) => v.variantId)).toEqual(["v2", "v1"]);
+  });
+
   it("normalizes text and keeps phone digits", () => {
     expect(normalizeSearch(" 010-12 ")).toEqual({ text: "010-12", digits: "01012" });
   });
@@ -51,7 +92,7 @@ describe("search matching", () => {
 
 describe("GlobalSearchScreen", () => {
   it("groups results and opens the record", async () => {
-    const onOpenOrder = vi.fn();
+    const onOpen = vi.fn();
     const client = {
       listOrders: vi.fn(async () =>
         orderList([orderListItem({ id: "o1", orderNumber: "2003", customerName: "Linen Lover" })]),
@@ -66,15 +107,13 @@ describe("GlobalSearchScreen", () => {
       <GlobalSearchScreen
         client={client}
         context={meContext(TENANT_A)}
-        onOpenOrder={onOpenOrder}
-        onOpenProduct={() => undefined}
-        onOpenCustomer={() => undefined}
+        onOpen={onOpen}
         onBack={() => undefined}
       />,
     );
     fireEvent.change(screen.getByTestId("global-search"), { target: { value: "linen" } });
     expect(await screen.findByTestId("search-product-p1")).toBeTruthy();
     fireEvent.click(await screen.findByTestId("search-order-o1"));
-    expect(onOpenOrder).toHaveBeenCalledWith("o1");
+    expect(onOpen).toHaveBeenCalledWith("/orders/o1");
   });
 });

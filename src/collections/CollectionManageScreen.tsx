@@ -26,12 +26,14 @@ import {
   SectionHeading,
   Surface,
   TextButton,
+  useUnsavedChangesBar,
 } from "../ui/components";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useToast } from "../ui/Toast";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
+import { useUndoToast } from "../ui/undo";
 
 export interface CollectionManageScreenProps {
   tenantId: string;
@@ -77,7 +79,7 @@ export function CollectionManageScreen({
           icon="shape-outline"
           onBack={onBack}
         />
-        <LoadingBlock label={t("manageCollection.loading")} />
+        <LoadingBlock variant="detail" label={t("manageCollection.loading")} />
       </ScrollScreen>
     );
   }
@@ -121,6 +123,7 @@ function ManageContent({
   const { styles, colors } = useStyles();
   const { t } = useI18n();
   const toast = useToast();
+  const undoToast = useUndoToast();
   const { collection } = data.detail;
   const [selected, setSelected] = useState<string[]>(data.detail.productIds);
 
@@ -153,9 +156,24 @@ function ManageContent({
       }),
     secureIdempotencyKey,
     {
-      onSuccess: () => {
-        toast.success(t("manageCollection.savedToast"));
+      onSuccess: (saved) => {
         reload();
+        if (saved.status === "archived" && collection.status !== "archived") {
+          // Archiving is reversible: offer Undo back to the status it had (draft or published).
+          const restoreTo = collection.status as "draft" | "active";
+          undoToast(
+            t("manageCollection.archivedToast"),
+            () =>
+              client.setCollectionStatus({
+                collectionId: collection.id,
+                status: restoreTo,
+                idempotencyKey: secureIdempotencyKey(),
+              }),
+            reload,
+          );
+          return;
+        }
+        toast.success(t("manageCollection.savedToast"));
       },
       onError: (error) => {
         const described = describeCatalogWriteError(error);
@@ -368,6 +386,14 @@ function CollectionDetailsForm({
     if (!n || !slugOk) return;
     save.submit(null);
   }
+
+  useUnsavedChangesBar({
+    dirty,
+    saving: save.state.status === "submitting",
+    message: t("common.unsavedChanges"),
+    saveLabel: t("collectionEdit.save"),
+    onSave: submit,
+  });
 
   return (
     <FormSection

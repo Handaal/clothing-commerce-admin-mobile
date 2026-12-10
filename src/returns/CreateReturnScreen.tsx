@@ -93,7 +93,7 @@ export function CreateReturnScreen({
           icon="keyboard-return"
           onBack={onBack}
         />
-        <LoadingBlock label={t("createReturn.loading")} />
+        <LoadingBlock variant="detail" label={t("createReturn.loading")} />
       </ScrollScreen>
     );
   }

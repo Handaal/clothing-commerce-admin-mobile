@@ -172,7 +172,7 @@ function SupplierDetailContent({
           icon="truck-delivery-outline"
           onBack={onBack}
         />
-        <LoadingBlock label={t("supplierDetail.loading")} />
+        <LoadingBlock variant="detail" label={t("supplierDetail.loading")} />
       </ScrollScreen>
     );
   }

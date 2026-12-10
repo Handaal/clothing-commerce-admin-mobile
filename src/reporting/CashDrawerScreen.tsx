@@ -1,6 +1,6 @@
 import type { CashShift, CashShiftReportResponse } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { formatDateTime } from "../i18n/format-date";
@@ -17,6 +17,7 @@ import {
   ReportingUnavailable,
   ReportRow,
 } from "./ReportingCommon";
+import { PressableScale } from "../ui/PressableScale";
 
 // Cash drawer by shift (SDK 0.69): for every till shift started in the period, the cash counted at the
 // start and the end, what should have been in the drawer, and the difference, flagged over / short.
@@ -121,7 +122,8 @@ export function CashDrawerData({ data }: { data: CashShiftReportResponse }) {
         const expanded = open === shift.id;
         const label = status(shift);
         return (
-          <Pressable
+          <PressableScale
+            scaleTo={0.985}
             key={shift.id}
             accessibilityRole="button"
             accessibilityState={{ expanded }}
@@ -236,7 +238,7 @@ export function CashDrawerData({ data }: { data: CashShiftReportResponse }) {
                 </Surface>
               ) : null}
             </View>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </View>

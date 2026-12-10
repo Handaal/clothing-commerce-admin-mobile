@@ -10,6 +10,7 @@ import {
   SelectField,
   TextField,
   Toggle,
+  useUnsavedChangesBar,
 } from "../ui/components";
 import { useToast } from "../ui/Toast";
 import { describeSettingsError } from "./errors";
@@ -84,6 +85,14 @@ export function ReceiptForm({
     }
   };
   const failure = error ? describeSettingsError(error) : null;
+
+  useUnsavedChangesBar({
+    dirty,
+    saving: busy,
+    message: t("common.unsavedChanges"),
+    saveLabel: t("receipt.save"),
+    onSave: () => void save(),
+  });
 
   return (
     <View style={{ gap: 16 }}>

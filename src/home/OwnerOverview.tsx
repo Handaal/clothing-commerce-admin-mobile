@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, useI18n } from "../i18n";
 import { formatMoneyMinor } from "../products/display";
@@ -19,6 +19,8 @@ import { AppIcon, type AppIconName } from "../ui/Icon";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
+import { PressableScale } from "../ui/PressableScale";
+import { GrowBar, useRowMotion } from "../ui/animated";
 import { cachedRead } from "./signals";
 import { fillDailyTrend } from "../reporting/trend-fill";
 
@@ -54,7 +56,9 @@ export function OwnerOverview({
   return (
     <View style={styles.section}>
       <SectionHeading title={t("home.overviewTitle")} detail={t("home.lastSevenDays")} />
-      {state.status === "loading" ? <LoadingBlock label={t("home.loadingOverview")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="metrics" label={t("home.loadingOverview")} />
+      ) : null}
       {state.status === "error" ? (
         <Notice
           tone="warning"
@@ -212,12 +216,12 @@ function TrendBars({ points, currency }: { points: TrendPoint[]; currency: strin
         <Text style={styles.chartEmpty}>{t("home.noTrendData")}</Text>
       ) : (
         <View style={styles.chart}>
-          {visible.map((point) => {
+          {visible.map((point, index) => {
             const height = 12 + Math.round((Math.max(0, point.netMinor) / peak) * 64);
             return (
               <View key={point.fromInclusive} style={styles.barColumn}>
                 <View style={styles.barTrack}>
-                  <View style={[styles.bar, { height }]} />
+                  <GrowBar axis="height" index={index} size={height} style={styles.bar} />
                 </View>
                 <Text numberOfLines={1} style={styles.barLabel}>
                   {shortDate(point)}
@@ -246,8 +250,10 @@ function AttentionRow({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
+  const motion = useRowMotion();
   return (
-    <Pressable
+    <PressableScale
+      {...motion}
       testID={testID}
       accessibilityRole="button"
       accessibilityHint={detail}
@@ -262,7 +268,7 @@ function AttentionRow({
         <Text style={styles.attentionRowTitle}>{title}</Text>
       </View>
       <AppIcon name={directionalIcon("chevron-right", isRTL)} size={21} color={colors.inkSubtle} />
-    </Pressable>
+    </PressableScale>
   );
 }
 

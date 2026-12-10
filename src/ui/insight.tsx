@@ -1,11 +1,13 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, useI18n } from "../i18n";
+import { GrowBar, useCountUp } from "./animated";
 import { FitText } from "./FitText";
 import { AppIcon, type AppIconName } from "./Icon";
 import { radius, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
 import { webLift } from "./components";
+import { PressableScale } from "./PressableScale";
 
 /**
  * Insight primitives: numbers first, words second. A change chip says "better or worse than before"
@@ -73,12 +75,14 @@ export function Sparkline({
       style={[styles.spark, { height }]}
     >
       {values.map((value, index) => (
-        <View
+        <GrowBar
           key={index}
+          axis="height"
+          index={index}
+          size={Math.max(2, (Math.max(0, value) / peak) * height)}
           style={[
             styles.sparkBar,
             {
-              height: Math.max(2, (Math.max(0, value) / peak) * height),
               backgroundColor: index === values.length - 1 ? colors.accent : colors.brandSoftStrong,
             },
           ]}
@@ -111,6 +115,7 @@ export function KpiTile({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
+  const shownValue = useCountUp(value);
   const ink =
     tone === "warning"
       ? colors.warning
@@ -135,8 +140,12 @@ export function KpiTile({
         </View>
         {trailing ? <View style={styles.tileTrailing}>{trailing}</View> : null}
       </View>
-      <FitText testID={testID ? `${testID}-value` : undefined} style={styles.tileValue}>
-        {value}
+      <FitText
+        testID={testID ? `${testID}-value` : undefined}
+        accessibilityLabel={value}
+        style={styles.tileValue}
+      >
+        {shownValue}
       </FitText>
       <View style={styles.tileLabelRow}>
         <Text numberOfLines={1} style={styles.tileLabel}>
@@ -165,7 +174,7 @@ export function KpiTile({
     );
   }
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}`}
@@ -174,7 +183,7 @@ export function KpiTile({
       style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
     >
       {body}
-    </Pressable>
+    </PressableScale>
   );
 }
 

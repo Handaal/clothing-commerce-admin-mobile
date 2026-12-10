@@ -63,7 +63,7 @@ export function CustomerDetailScreen({
           icon="account-outline"
           onBack={onBack}
         />
-        <LoadingBlock label={t("customerDetail.loading")} />
+        <LoadingBlock variant="detail" label={t("customerDetail.loading")} />
       </ScrollScreen>
     );
   }
@@ -173,7 +173,7 @@ function CustomerOrders({
     <>
       <SectionHeading title={t("customerDetail.ordersSection")} />
       {state.status === "loading" ? (
-        <LoadingBlock label={t("customerDetail.ordersLoading")} />
+        <LoadingBlock variant="rows" label={t("customerDetail.ordersLoading")} />
       ) : null}
       {state.status === "error" ? (
         <Notice

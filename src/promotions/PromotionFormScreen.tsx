@@ -1,6 +1,7 @@
 import type { MeContextResponse, PromotionDetail } from "@shifted/clothing-commerce-sdk";
 import { useCallback } from "react";
 
+import { useI18n } from "../i18n";
 import { errorHeading, isRetryable } from "../products/display";
 import { LoadingBlock, Notice, PageHeader, PrimaryButton, ScrollScreen } from "../ui/components";
 import { useAsync } from "../ui/useAsync";
@@ -71,6 +72,7 @@ function EditPromotionLoader({
   onBack: () => void;
   generateIdempotencyKey?: IdempotencyKeyFactory;
 }) {
+  const { t } = useI18n();
   const load = useCallback(() => client.getPromotion(promotionId), [client, promotionId]);
   const { state, reload } = useAsync<PromotionDetail>(load);
 
@@ -78,12 +80,12 @@ function EditPromotionLoader({
     return (
       <ScrollScreen>
         <PageHeader
-          eyebrow="Promotions"
-          title="Read-only access"
+          eyebrow={t("promotions.title")}
+          title={t("promoForm.readOnlyTitle")}
           icon="ticket-percent-outline"
           onBack={onBack}
         />
-        <Notice message="You can read this Promotion, but editing is not available." />
+        <Notice message={t("promoForm.readOnlyBody")} />
       </ScrollScreen>
     );
   }
@@ -91,12 +93,12 @@ function EditPromotionLoader({
     return (
       <ScrollScreen>
         <PageHeader
-          eyebrow="Promotions"
-          title="Edit Promotion"
+          eyebrow={t("promotions.title")}
+          title={t("promoForm.editTitle")}
           icon="pencil-outline"
           onBack={onBack}
         />
-        <LoadingBlock label="Loading Promotion…" />
+        <LoadingBlock variant="detail" label={t("promoDetail.loading")} />
       </ScrollScreen>
     );
   }
@@ -104,7 +106,7 @@ function EditPromotionLoader({
     return (
       <ScrollScreen>
         <PageHeader
-          eyebrow="Promotions"
+          eyebrow={t("promotions.title")}
           title={errorHeading(state.error.kind)}
           icon="alert-circle-outline"
           onBack={onBack}
@@ -114,7 +116,7 @@ function EditPromotionLoader({
           message={state.error.message}
           action={
             isRetryable(state.error.kind) ? (
-              <PrimaryButton label="Try again" icon="refresh" onPress={reload} />
+              <PrimaryButton label={t("common.tryAgain")} icon="refresh" onPress={reload} />
             ) : undefined
           }
         />

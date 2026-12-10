@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 
+import { useI18n } from "../i18n";
 import { errorHeading, isRetryable } from "../products/display";
 import { type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { LoadingBlock, Notice, PageHeader, PrimaryButton, ScrollScreen } from "../ui/components";
@@ -33,11 +34,12 @@ export function SupplierFormScreen({
   onBack,
   generateIdempotencyKey,
 }: SupplierFormScreenProps) {
+  const { t } = useI18n();
   if (!adapter) {
     return (
       <ScrollScreen>
         <SupplierUnavailable
-          title={mode === "create" ? "New supplier" : "Edit supplier"}
+          title={mode === "create" ? t("supplierForm.newTitle") : t("supplierForm.editTitle")}
           onBack={onBack}
         />
       </ScrollScreen>
@@ -80,6 +82,7 @@ function EditSupplierLoader({
   onBack: () => void;
   generateIdempotencyKey?: IdempotencyKeyFactory;
 }) {
+  const { t } = useI18n();
   const load = useCallback(() => adapter.getSupplier(supplierId), [adapter, supplierId]);
   const { state, reload } = useAsync<Supplier>(load);
 
@@ -87,12 +90,12 @@ function EditSupplierLoader({
     return (
       <ScrollScreen>
         <PageHeader
-          eyebrow="Suppliers"
-          title="Edit supplier"
+          eyebrow={t("suppliers.title")}
+          title={t("supplierForm.editTitle")}
           icon="pencil-outline"
           onBack={onBack}
         />
-        <LoadingBlock label="Loading supplier…" />
+        <LoadingBlock variant="detail" label={t("supplierDetail.loading")} />
       </ScrollScreen>
     );
   }
@@ -101,7 +104,7 @@ function EditSupplierLoader({
     return (
       <ScrollScreen>
         <PageHeader
-          eyebrow="Suppliers"
+          eyebrow={t("suppliers.title")}
           title={errorHeading(state.error.kind)}
           icon="alert-circle-outline"
           onBack={onBack}
@@ -111,7 +114,7 @@ function EditSupplierLoader({
           message={state.error.message}
           action={
             isRetryable(state.error.kind) ? (
-              <PrimaryButton label="Try again" icon="refresh" onPress={reload} />
+              <PrimaryButton label={t("common.tryAgain")} icon="refresh" onPress={reload} />
             ) : undefined
           }
         />

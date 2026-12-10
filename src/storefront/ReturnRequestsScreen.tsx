@@ -107,7 +107,7 @@ export function ReturnRequestsScreen({
         testIDPrefix="return-requests-filter"
       />
       {state.status === "loading" && !local ? (
-        <LoadingBlock label={t("returnReq.loading")} />
+        <LoadingBlock variant="rows" label={t("returnReq.loading")} />
       ) : null}
       {forbidden ? (
         <Notice

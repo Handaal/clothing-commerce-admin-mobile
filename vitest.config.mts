@@ -16,6 +16,13 @@ export default defineConfig({
           new URL("./src/test-support/MaterialCommunityIcons.tsx", import.meta.url),
         ),
       },
+      // react-native-svg loads native component specs that jsdom cannot; tests draw plain DOM SVG.
+      {
+        find: /^react-native-svg$/,
+        replacement: fileURLToPath(
+          new URL("./src/test-support/ReactNativeSvg.tsx", import.meta.url),
+        ),
+      },
       {
         find: /^react-native-safe-area-context$/,
         replacement: fileURLToPath(
@@ -23,5 +30,11 @@ export default defineConfig({
         ),
       },
     ],
+  },
+  test: {
+    // Reanimated ships extensionless ESM that Node cannot load directly; let Vite transform it (and
+    // its worklets runtime) so the `react-native` → `react-native-web` alias applies inside it too.
+    server: { deps: { inline: ["react-native-reanimated", "react-native-worklets"] } },
+    setupFiles: ["src/test-support/motion-setup.ts"],
   },
 });

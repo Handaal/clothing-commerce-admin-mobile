@@ -1,6 +1,6 @@
 import type { DailySalesDay, DailySalesReportResponse } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { formatDate } from "../i18n/format-date";
@@ -18,6 +18,7 @@ import {
   ReportingUnavailable,
   ReportRow,
 } from "./ReportingCommon";
+import { PressableScale } from "../ui/PressableScale";
 
 // Sales per day (SDK 0.59): every day of the period, how many pieces were sold, what came in, and the
 // context behind each day. Tap a day for its best sellers, payment mix, hours and returns.
@@ -144,7 +145,8 @@ export function DailyData({ data }: { data: DailySalesReportResponse }) {
       {days.map((day) => {
         const expanded = open === day.date;
         return (
-          <Pressable
+          <PressableScale
+            scaleTo={0.985}
             key={day.date}
             accessibilityRole="button"
             accessibilityState={{ expanded }}
@@ -216,7 +218,7 @@ export function DailyData({ data }: { data: DailySalesReportResponse }) {
                 </Surface>
               ) : null}
             </View>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </View>

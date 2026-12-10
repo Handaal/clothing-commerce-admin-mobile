@@ -37,7 +37,7 @@ export function SignedOutScreen() {
   if (setup.state.status === "loading")
     return (
       <Screen>
-        <LoadingBlock label={t("home.loadingContext")} />
+        <LoadingBlock variant="page" label={t("home.loadingContext")} />
       </Screen>
     );
   if (setup.state.status === "success" && setup.state.data.phase === "new")

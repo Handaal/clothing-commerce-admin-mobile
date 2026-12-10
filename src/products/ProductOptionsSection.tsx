@@ -4,7 +4,7 @@ import type {
   TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import {
   cleanOptionEntries,
@@ -33,6 +33,7 @@ import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
 import { createThemedStyles } from "../ui/useTheme";
 import { CatalogWriteError, useOnSuccess } from "./catalog-write-ui";
+import { PressableScale } from "../ui/PressableScale";
 
 /**
  * Website-facing product structure (SDK 0.44): each variant's option values (Size, Colour…), colour
@@ -265,7 +266,7 @@ export function SwatchesForm({ client, data, generateKey, reload }: SectionProps
               </View>
               <View style={styles.presets}>
                 {PRESET_SWATCHES.map((hex) => (
-                  <Pressable
+                  <PressableScale
                     key={hex}
                     accessibilityRole="button"
                     accessibilityLabel={t("po.useColour", { hex })}

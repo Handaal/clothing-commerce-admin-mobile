@@ -1,9 +1,11 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, useI18n } from "../i18n";
+import { GrowBar, PopOnChange } from "./animated";
 import { AppIcon } from "./Icon";
 import { radius, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
+import { PressableScale } from "./PressableScale";
 
 export interface Step {
   key: string;
@@ -48,13 +50,14 @@ export function StepProgress({
         accessibilityRole="progressbar"
         accessibilityValue={{ now: percent, min: 0, max: 100 }}
       >
-        <View style={[styles.fill, { width: `${percent}%` }]} />
+        <GrowBar axis="width" size={percent} style={styles.fill} />
       </View>
       <View style={styles.list}>
         {steps.map((step, index) => {
           const isNext = step === next;
           return (
-            <Pressable
+            <PressableScale
+              scaleTo={0.985}
               key={step.key}
               testID={testID ? `${testID}-${step.key}` : undefined}
               accessibilityRole="button"
@@ -67,13 +70,15 @@ export function StepProgress({
                 pressed && styles.pressed,
               ]}
             >
-              <View style={[styles.dot, step.done && styles.dotDone, isNext && styles.dotNext]}>
-                {step.done ? (
-                  <AppIcon name="check-bold" size={13} color={colors.onBrand} />
-                ) : (
-                  <Text style={[styles.dotText, isNext && styles.dotTextNext]}>{index + 1}</Text>
-                )}
-              </View>
+              <PopOnChange value={step.done}>
+                <View style={[styles.dot, step.done && styles.dotDone, isNext && styles.dotNext]}>
+                  {step.done ? (
+                    <AppIcon name="check-bold" size={13} color={colors.onBrand} />
+                  ) : (
+                    <Text style={[styles.dotText, isNext && styles.dotTextNext]}>{index + 1}</Text>
+                  )}
+                </View>
+              </PopOnChange>
               <Text
                 numberOfLines={1}
                 style={[
@@ -91,7 +96,7 @@ export function StepProgress({
                   color={isNext ? colors.brand : colors.inkSubtle}
                 />
               ) : null}
-            </Pressable>
+            </PressableScale>
           );
         })}
       </View>

@@ -213,7 +213,8 @@ function CheckoutConfig({
     locationNames: Map<string, string>;
   }>(load);
 
-  if (state.status === "loading") return <LoadingBlock label={t("storefront.loading")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="detail" label={t("storefront.loading")} />;
   if (state.status === "error") {
     return (
       <Notice

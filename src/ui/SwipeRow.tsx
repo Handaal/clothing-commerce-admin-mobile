@@ -1,8 +1,15 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from "react-native-reanimated";
 
 import { useI18n } from "../i18n";
 import { haptic } from "./haptics";
+import { spring } from "./motion";
 import { AppIcon, type AppIconName } from "./Icon";
 import { radius, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
@@ -22,8 +29,9 @@ const OPEN_THRESHOLD = 36;
  * A list row that slides sideways to reveal quick actions (call, WhatsApp…). Swipe toward the reading
  * start to open, the other way (or tap an action) to close. Actions here are shortcuts that leave the
  * app or navigate — never a data change — and every one is also exposed to screen readers as an
- * accessibility action, so nothing depends on the gesture. Built on the core PanResponder so it works
- * on phones and the web build alike.
+ * accessibility action, so nothing depends on the gesture. The core PanResponder reads the finger (so
+ * it works on phones and the web build alike) and Reanimated moves the row on the UI thread. Dragging
+ * past the actions meets rubber-band resistance; a quick flick opens or closes regardless of distance.
  */
 export function SwipeRow({
   actions,
@@ -42,14 +50,18 @@ export function SwipeRow({
   // A reading-direction or action-count change starts the row closed again: a fresh offset and
   // controller per layout, and "open" only counts for the layout it was opened in.
   const layoutKey = `${sign}:${width}`;
-  const offset = useMemo(() => new Animated.Value(0), [layoutKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const offset = useSharedValue(0);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = openKey === layoutKey;
 
-  const responder = useMemo(
-    () => createSwipeController(offset, sign, width, (next) => setOpenKey(next ? layoutKey : null)),
-    [offset, sign, width, layoutKey],
-  );
+  const responder = useMemo(() => {
+    // A new layout starts closed: snap the shared offset home with the fresh controller.
+    offset.set(0);
+    return createSwipeController(offset, sign, width, (next) =>
+      setOpenKey(next ? layoutKey : null),
+    );
+  }, [offset, sign, width, layoutKey]);
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
   const settle = responder.settle;
 
   if (actions.length === 0) return <>{children}</>;
@@ -100,7 +112,7 @@ export function SwipeRow({
           );
         })}
       </View>
-      <Animated.View {...responder.pan.panHandlers} style={{ transform: [{ translateX: offset }] }}>
+      <Animated.View {...responder.pan.panHandlers} style={slide}>
         {children}
       </Animated.View>
     </View>
@@ -112,43 +124,47 @@ export function SwipeRow({
  * is plain closure state that render never reads.
  */
 function createSwipeController(
-  offset: Animated.Value,
+  offset: SharedValue<number>,
   sign: number,
   width: number,
   onOpenChange: (open: boolean) => void,
 ) {
   let isOpen = false;
-  const settle = (next: boolean) => {
+  const settle = (next: boolean, velocity = 0) => {
     isOpen = next;
     onOpenChange(next);
-    Animated.spring(offset, {
-      toValue: next ? sign * width : 0,
-      useNativeDriver: false,
-      stiffness: 320,
-      damping: 30,
-      mass: 0.8,
-    }).start();
+    offset.set(withSpring(next ? sign * width : 0, { ...spring.settle, velocity }));
   };
+  /** Distance past the open position meets increasing resistance instead of a hard stop. */
+  const rubberBand = (overshoot: number) => (overshoot * 0.35) / (1 + Math.abs(overshoot) / 160);
   const pan = PanResponder.create({
     // Only claim clearly horizontal drags, so vertical scrolling and taps keep working.
     onMoveShouldSetPanResponder: (_, gesture) =>
       Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
     onPanResponderMove: (_, gesture) => {
       const base = isOpen ? sign * width : 0;
-      const next = base + gesture.dx;
-      const clamped =
-        sign < 0 ? Math.min(0, Math.max(-width, next)) : Math.max(0, Math.min(width, next));
-      offset.setValue(clamped);
+      // Distance travelled toward "open", in reading direction (positive = opening).
+      const travel = (base + gesture.dx) * sign;
+      const shaped =
+        travel < 0
+          ? rubberBand(travel)
+          : travel > width
+            ? width + rubberBand(travel - width)
+            : travel;
+      offset.set(shaped * sign);
     },
     onPanResponderRelease: (_, gesture) => {
       const moved = gesture.dx * sign;
-      if (!isOpen && moved > OPEN_THRESHOLD) {
+      const flick = gesture.vx * sign;
+      // Velocity carried into the settle spring (px/s), so a flick lands smoothly.
+      const velocity = gesture.vx * 1000;
+      if (!isOpen && (moved > OPEN_THRESHOLD || flick > 0.5)) {
         haptic("light");
-        settle(true);
-      } else if (isOpen && moved < -OPEN_THRESHOLD / 2) {
-        settle(false);
+        settle(true, velocity);
+      } else if (isOpen && (moved < -OPEN_THRESHOLD / 2 || flick < -0.5)) {
+        settle(false, velocity);
       } else {
-        settle(isOpen);
+        settle(isOpen, velocity);
       }
     },
     onPanResponderTerminate: () => settle(isOpen),

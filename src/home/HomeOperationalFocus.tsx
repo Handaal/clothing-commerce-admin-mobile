@@ -4,7 +4,7 @@ import type {
   TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
 import { useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, endAlign, useI18n } from "../i18n";
 import { DEFAULT_LOW_STOCK_THRESHOLD, type InventoryWithThreshold } from "../inventory/load";
@@ -25,6 +25,8 @@ import { AppIcon, type AppIconName } from "../ui/Icon";
 import { spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync, type AsyncState } from "../ui/useAsync";
+import { PressableScale } from "../ui/PressableScale";
+import { useRowMotion } from "../ui/animated";
 import {
   loadCustomerDuesSignal,
   loadInventorySignal,
@@ -260,7 +262,8 @@ function OrdersContent({
 }) {
   const { styles } = useStyles();
   const { t } = useI18n();
-  if (state.status === "loading") return <LoadingBlock label={t("home.loadingPlacedOrders")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="rows" label={t("home.loadingPlacedOrders")} />;
   if (state.status === "error") return <CompactUnavailable />;
   if (state.data.items.length === 0) {
     return (
@@ -302,7 +305,8 @@ function OrdersContent({
 function InventoryContent({ state }: { state: AsyncState<InventoryWithThreshold> }) {
   const { styles } = useStyles();
   const { t } = useI18n();
-  if (state.status === "loading") return <LoadingBlock label={t("home.loadingLowStock")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="rows" label={t("home.loadingLowStock")} />;
   if (state.status === "error") return <CompactUnavailable />;
   const { lowStockThreshold } = state.data;
   const lowStock = state.data.items
@@ -344,7 +348,8 @@ function CustomerDuesContent({
 }) {
   const { styles } = useStyles();
   const { t } = useI18n();
-  if (state.status === "loading") return <LoadingBlock label={t("home.loadingCustomerDues")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="rows" label={t("home.loadingCustomerDues")} />;
   if (state.status === "error") return <CompactUnavailable />;
   const owing = state.data
     .filter((due) => due.outstandingMinor > 0)
@@ -391,7 +396,8 @@ function SupplierDuesContent({
 }) {
   const { styles } = useStyles();
   const { t } = useI18n();
-  if (state.status === "loading") return <LoadingBlock label={t("home.loadingSupplierDues")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="rows" label={t("home.loadingSupplierDues")} />;
   if (state.status === "error") return <CompactUnavailable />;
   const outstanding = state.data
     .filter((due) => due.outstandingMinor > 0)
@@ -429,8 +435,10 @@ function CompactPressableRow({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL, dir } = useI18n();
+  const motion = useRowMotion();
   return (
-    <Pressable
+    <PressableScale
+      {...motion}
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
@@ -447,7 +455,7 @@ function CompactPressableRow({
       </View>
       <Text style={[styles.rowTrailing, { textAlign: endAlign(isRTL) }]}>{trailing}</Text>
       <AppIcon name={directionalIcon("chevron-right", isRTL)} size={19} color={colors.inkSubtle} />
-    </Pressable>
+    </PressableScale>
   );
 }
 

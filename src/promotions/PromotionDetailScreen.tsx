@@ -183,7 +183,7 @@ function PromotionDetailContent({
           icon="ticket-percent-outline"
           onBack={onBack}
         />
-        <LoadingBlock label={t("promoDetail.loading")} />
+        <LoadingBlock variant="detail" label={t("promoDetail.loading")} />
       </ScrollScreen>
     );
   }

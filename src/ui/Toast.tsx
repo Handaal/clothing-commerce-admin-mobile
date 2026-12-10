@@ -8,11 +8,28 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Pressable, StyleSheet, Text, View, type ViewProps } from "react-native";
+import {
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewProps,
+} from "react-native";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useI18n } from "../i18n";
+import { haptic } from "./haptics";
 import { AppIcon, type AppIconName } from "./Icon";
+import { duration, easing, layoutMove, spring } from "./motion";
 import { radius, shadows, spacing, typography } from "./theme";
 import { createThemedStyles } from "./useTheme";
 
@@ -99,6 +116,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const tone = toast.tone ?? "info";
       const duration = toast.durationMs ?? toneDuration[tone];
       setToasts((current) => [...current, { ...toast, tone, id }]);
+      // The outcome of something the owner just did: a short confirm buzz, or a firmer one on failure.
+      if (tone === "success") haptic("success");
+      else if (tone === "error") haptic("warning");
       if (duration > 0) {
         timers.current.set(
           id,
@@ -175,7 +195,94 @@ function ToastViewport({
   );
 }
 
+/** How far (px) a toast must be flung sideways or upward before it is dismissed. */
+const SWIPE_DISMISS = 70;
+
 function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => void }) {
+  if (Platform.OS === "web") return <ToastContent toast={toast} onDismiss={onDismiss} web />;
+  return <NativeToast toast={toast} onDismiss={onDismiss} />;
+}
+
+/**
+ * Phones: the toast drops in from the top, can be flicked away sideways or upward, and fades out when
+ * it times out. Its siblings glide up to close the gap. (The web build animates with CSS instead.)
+ */
+function NativeToast({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => void }) {
+  const opacity = useSharedValue(0);
+  const x = useSharedValue(0);
+  const y = useSharedValue(-16);
+
+  useEffect(() => {
+    opacity.set(withTiming(1, { duration: duration.quick, easing: easing.out }));
+    y.set(withSpring(0, spring.settle));
+  }, [opacity, y]);
+
+  useEffect(() => {
+    if (!toast.leaving) return;
+    opacity.set(withTiming(0, { duration: duration.quick - 20 }));
+    y.set(withTiming(-12, { duration: duration.quick - 20 }));
+  }, [toast.leaving, opacity, y]);
+
+  const [pan] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dx) > 8 || g.dy < -8,
+      onPanResponderMove: (_, g) => {
+        x.set(g.dx);
+        // Upward drags follow the finger; downward ones resist (a toast has nowhere to go down).
+        y.set(g.dy < 0 ? g.dy : g.dy * 0.15);
+      },
+      onPanResponderRelease: (_, g) => {
+        const sideways = Math.abs(g.dx) > SWIPE_DISMISS || Math.abs(g.vx) > 0.8;
+        const upward = g.dy < -SWIPE_DISMISS / 2 || g.vy < -0.8;
+        if (sideways || upward) {
+          if (sideways) x.set(withTiming(Math.sign(g.dx || 1) * 420, { duration: duration.quick }));
+          else y.set(withTiming(-120, { duration: duration.quick }));
+          opacity.set(
+            withTiming(0, { duration: duration.quick }, (finished) => {
+              if (finished) runOnJS(onDismiss)();
+            }),
+          );
+          return;
+        }
+        x.set(withSpring(0, spring.settle));
+        y.set(withSpring(0, spring.settle));
+      },
+      onPanResponderTerminate: () => {
+        x.set(withSpring(0, spring.settle));
+        y.set(withSpring(0, spring.settle));
+      },
+    }),
+  );
+
+  const animated = useAnimatedStyle(() => ({
+    opacity: opacity.get() * (1 - Math.min(0.6, Math.abs(x.get()) / 300)),
+    transform: [{ translateX: x.get() }, { translateY: y.get() }],
+  }));
+
+  return (
+    <Animated.View
+      layout={layoutMove()}
+      style={[nativeToastStyles.holder, animated]}
+      {...pan.panHandlers}
+    >
+      <ToastContent toast={toast} onDismiss={onDismiss} />
+    </Animated.View>
+  );
+}
+
+const nativeToastStyles = StyleSheet.create({
+  holder: { width: "100%", maxWidth: 460, alignItems: "center" },
+});
+
+function ToastContent({
+  toast,
+  onDismiss,
+  web = false,
+}: {
+  toast: ToastItem;
+  onDismiss: () => void;
+  web?: boolean;
+}) {
   const { toneColor, styles, toneSoft, colors } = useStyles();
   const { t, isRTL, dir } = useI18n();
   const tone = toast.tone ?? "info";
@@ -184,7 +291,7 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => vo
     <View
       accessibilityRole="alert"
       style={[styles.toast, { direction: dir, borderStartColor: accent }]}
-      {...(toast.leaving ? toastLeave : toastEnter)}
+      {...(web ? (toast.leaving ? toastLeave : toastEnter) : null)}
     >
       <View style={[styles.iconChip, { backgroundColor: toneSoft[tone] }]}>
         <AppIcon name={toneIcon[tone]} size={18} color={accent} />
