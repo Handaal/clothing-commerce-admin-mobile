@@ -1,8 +1,8 @@
-# Current mobile work — December 8, 2026
+# Current mobile work — December 9, 2026
 
-This guide describes the local SDK `0.69.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
+This guide describes the local SDK `0.70.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
 map; API-owned money, lifecycle, and reporting definitions remain in the API repository.
-Work through SDK 0.69.0 is pushed (open PR #24); nothing is merged or released.
+Work through SDK 0.69.0 is merged into `main` (PR #24); 0.70.0 is local and uncommitted; nothing is released.
 
 ## Home, search, and attention signals
 
@@ -116,9 +116,18 @@ design with a live preview; printers are connected on each till. Online orders n
 customer before they can ship. Lists and Home figures use `useAsync(load, { live: true })`, which rereads
 quietly on return to the app, after writes and every two minutes. Never use `live` for a form.
 
+## Cashier shifts and the business day (SDK 0.70.0, December 9)
+
+Settings → Business has "Business day starts at" (24 hours; 12:00 AM is the calendar day). A day is the
+24 hours from that hour: report presets ("today", 7 and 30 days) resolve to business dates
+(`setBusinessDayStartHour` in `src/reporting/date-range.ts`, learned from the business settings) and every
+cashier must end their shift by then. The cash drawer report shows each shift by cashier (till and branch
+above) and "Day ended, not closed" for a shift still open after its business day. Needs API migration
+`20261209120000_cashier_shifts_business_day.sql`.
+
 ## Cash drawer report (SDK 0.69.0, December 8)
 
-Reports → Cash drawer (`src/reporting/CashDrawerScreen.tsx`, route `app/reports/drawer.tsx`) lists every
+Reports → Shifts (`src/reporting/CashDrawerScreen.tsx`, route `app/reports/drawer.tsx`) lists every
 till shift started in the period from `getCashShiftReport`: who started and ended it, the cash counted at
 the start and end, what should have been in the drawer (start + cash sales + cash paid on customer
 balances − cash given back for returns), and Matches / Over by / Short by / Not counted / Still open,

@@ -12,7 +12,7 @@ import type {
 
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format-date";
-import { reportPeriodQuery } from "./date-range";
+import { reportPeriodQuery, setBusinessDayStartHour } from "./date-range";
 import type {
   CurrencySalesGroup,
   DashboardReport,
@@ -66,9 +66,18 @@ export interface ReportingAdapter {
 export function resolveReportingAdapter(client: TenantCommerceClient): ReportingAdapter {
   const cached = adapterCache.get(client);
   if (cached) return cached;
+  // The business day start hour decides what "today" means; learn it once, and still report without it.
+  const businessDay = Promise.resolve()
+    .then(() => client.getBusinessSettings())
+    .then((settings) => setBusinessDayStartHour(settings.businessDayStartHour ?? 0))
+    .catch(() => undefined);
+  const periodOf = async (range: ReportQuery["range"]) => {
+    await businessDay;
+    return reportPeriodQuery(range);
+  };
   const adapter: ReportingAdapter = {
     async getDashboard(query) {
-      const period = reportPeriodQuery(query.range);
+      const period = await periodOf(query.range);
       // The overview and payroll are extras: the dashboard still loads if either is unavailable.
       const insightsRequest = Promise.resolve()
         .then(() => client.getInsightsReport(period))
@@ -157,7 +166,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
 
     async getSales(query, view) {
       const response = await client.getSalesReport({
-        ...reportPeriodQuery(query.range),
+        ...(await periodOf(query.range)),
         view,
         ...(view === "trend" ? { bucket: "day" as const } : {}),
       });
@@ -184,7 +193,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
 
     async getProductSales(query, ranking, view) {
       const response = await client.getProductsReport({
-        ...reportPeriodQuery(query.range),
+        ...(await periodOf(query.range)),
         level: ranking,
         view,
         limit: PAGE_SIZE,
@@ -201,7 +210,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
     async getInventory(query, view) {
       const response = await client.getInventoryReport({
         view,
-        ...(view === "balances" ? {} : reportPeriodQuery(query.range)),
+        ...(view === "balances" ? {} : await periodOf(query.range)),
         limit: PAGE_SIZE,
         cursor: query.cursor,
       });
@@ -217,7 +226,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
     },
 
     async getReturns(query, ranking) {
-      const period = reportPeriodQuery(query.range);
+      const period = await periodOf(query.range);
       const [summary, rows] = await Promise.all([
         client.getReturnsReport({ ...period, view: "summary" }),
         client.getReturnsReport({
@@ -251,7 +260,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
     },
 
     async getPromotions(query) {
-      const response = await client.getPromotionsReport(reportPeriodQuery(query.range));
+      const response = await client.getPromotionsReport(await periodOf(query.range));
       return {
         meta: mapMeta(response.period),
         promotions: response.items.map((row) => ({
@@ -270,7 +279,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
 
     async getSuppliers(query) {
       const response = await client.getSuppliersReport({
-        ...reportPeriodQuery(query.range),
+        ...(await periodOf(query.range)),
         limit: PAGE_SIZE,
         cursor: query.cursor,
       });
@@ -291,11 +300,11 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
     },
 
     async getDailySales(query) {
-      return client.getDailySalesReport(reportPeriodQuery(query.range));
+      return client.getDailySalesReport(await periodOf(query.range));
     },
 
     async getCashShifts(query) {
-      return client.getCashShiftReport(reportPeriodQuery(query.range));
+      return client.getCashShiftReport(await periodOf(query.range));
     },
 
     async getProfitability(query) {
@@ -322,7 +331,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
     },
 
     async exportReport(query) {
-      const period = reportPeriodQuery(query.range);
+      const period = await periodOf(query.range);
       return client.exportReport({
         ...period,
         dataset: query.dataset,

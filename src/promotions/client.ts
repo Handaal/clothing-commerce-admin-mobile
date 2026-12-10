@@ -13,4 +13,6 @@ export type PromotionClient = Pick<
   | "deletePromotion"
   | "listProducts"
   | "getProduct"
->;
+> &
+  // SDK 0.73: the offer's Arabic name for the website (optional so narrow fakes still fit).
+  Partial<Pick<TenantCommerceClient, "listStorefrontTranslations" | "updateStorefrontTranslation">>;

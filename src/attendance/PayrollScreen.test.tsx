@@ -78,6 +78,8 @@ function payrollReport(): PayrollReportResponse {
         overtimeAmountMinor: 0,
         bonusMinor: 5000,
         deductionMinor: 0,
+        leaveOverMinutes: 0,
+        leaveDeductionMinor: 0,
         netPayMinor: 205000,
         currency: "USD",
       },
@@ -87,6 +89,7 @@ function payrollReport(): PayrollReportResponse {
       overtimeAmountMinor: 0,
       bonusMinor: 5000,
       deductionMinor: 0,
+      leaveDeductionMinor: 0,
       netPayMinor: 205000,
     },
   };
@@ -99,7 +102,12 @@ function leaves(): LeaveListResponse {
   return { items: [] };
 }
 function settings(): PayrollSettings {
-  return { normalHours: 40, shiftDurationHours: 8 };
+  return {
+    normalHours: 40,
+    shiftDurationHours: 8,
+    leaveGraceMinutes: 15,
+    leaveDeductionPerHourMinor: 0,
+  };
 }
 
 function Harness({ context = meContext(TENANT_A) }: { context?: ReturnType<typeof meContext> }) {
@@ -175,6 +183,8 @@ describe("PayrollScreen", () => {
     expect(mocks.updatePayrollSettings).toHaveBeenCalledWith({
       normalHours: 45,
       shiftDurationHours: 8,
+      leaveGraceMinutes: 15,
+      leaveDeductionPerHourMinor: 0,
     });
   });
 

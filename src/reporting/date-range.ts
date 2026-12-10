@@ -24,11 +24,22 @@ export function customDateRange(from: string, to: string): ReportDateRange | nul
   return validateCustomDateRange(from, to) === null ? { preset: "custom", from, to } : null;
 }
 
-/** Resolves presets to calendar strings only. No UTC or business-day conversion occurs here. */
+let businessDayStartHour = 0;
+
+/**
+ * SDK 0.70: the hour a business day starts (Settings → Business). Before that hour "today" is still the
+ * day before, so presets resolve to business dates; the API turns those into the 24-hour windows.
+ */
+export function setBusinessDayStartHour(hour: number): void {
+  businessDayStartHour = Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : 0;
+}
+
+/** Resolves presets to business-date strings (see `setBusinessDayStartHour`); no UTC conversion. */
 export function reportPeriodQuery(
   range: ReportDateRange,
-  now: Date = new Date(),
+  at: Date = new Date(),
 ): { startDate: string; endDate: string } {
+  const now = new Date(at.getTime() - businessDayStartHour * 3_600_000);
   if (range.preset === "custom") {
     if (!range.from || !range.to || validateCustomDateRange(range.from, range.to) !== null) {
       throw new Error("Invalid custom reporting date range.");

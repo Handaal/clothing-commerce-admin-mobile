@@ -17,6 +17,9 @@ import {
 import { HomeToday } from "./HomeToday";
 import { cachedRead, invalidateHomeSignals } from "./signals";
 
+// The licence rows read the session; their own tests live in src/licence.
+vi.mock("../licence/Licence", () => ({ LicenceNotice: () => null, LicenceRows: () => null }));
+
 beforeEach(() => setLocale("en"));
 afterEach(() => cleanup());
 

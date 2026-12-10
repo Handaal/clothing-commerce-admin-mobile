@@ -16,6 +16,7 @@ import {
   type VendorArgs,
 } from "../catalog/operations";
 import { useI18n } from "../i18n";
+import { ArabicTextSection } from "../storefront/ArabicTextSection";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { CatalogWriteError, useOnSuccess } from "../products/catalog-write-ui";
 import { errorHeading, isRetryable } from "../products/display";
@@ -154,6 +155,7 @@ function BrandsContent({
                   reload();
                 }}
               />
+              <ArabicTextSection client={client} entityType="vendor" entityId={vendor.id} />
               <Divider />
               <ArchiveToggle
                 client={client}

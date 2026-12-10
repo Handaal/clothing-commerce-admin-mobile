@@ -7,7 +7,6 @@ import { errorHeading, formatMoneyMinor, isRetryable } from "../products/display
 import {
   Badge,
   Body,
-  ConfirmButton,
   FormSection,
   InfoRow,
   LoadingBlock,
@@ -23,6 +22,7 @@ import {
   TextField,
   Title,
 } from "../ui/components";
+import { RowMenu } from "../ui/RowMenu";
 import type { ClassifiedCommerceError } from "../commerce/errors";
 import { useAsync } from "../ui/useAsync";
 import { DateField } from "../ui/DatePicker";
@@ -637,23 +637,32 @@ function ReminderRow({
       ) : null}
       {reminder.note ? <InfoRow label={t("supLedger.reminderNote")} value={reminder.note} /> : null}
       {canManage ? (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          {reminder.status !== "done" ? (
-            <PrimaryButton
-              label={t("supLedger.markDone")}
-              icon="check"
-              variant="secondary"
-              disabled={busy}
-              testID={`supplier-reminder-done-${reminder.id}`}
-              onPress={() => markDone.submit()}
-            />
-          ) : null}
-          <ConfirmButton
-            label={t("supLedger.deleteReminder")}
-            confirmLabel={t("supLedger.deleteReminder")}
+        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+          <RowMenu
             disabled={busy}
-            testID={`supplier-reminder-delete-${reminder.id}`}
-            onConfirm={() => remove.submit()}
+            testID={`supplier-reminder-menu-${reminder.id}`}
+            items={[
+              reminder.status !== "done" && {
+                key: "done",
+                label: t("supLedger.markDone"),
+                icon: "check",
+                testID: `supplier-reminder-done-${reminder.id}`,
+                onPress: () => markDone.submit(),
+              },
+              {
+                key: "delete",
+                label: t("supLedger.deleteReminder"),
+                icon: "trash-can-outline",
+                danger: true,
+                testID: `supplier-reminder-delete-${reminder.id}`,
+                confirm: {
+                  title: t("supLedger.deleteReminderTitle"),
+                  message: t("supLedger.deleteReminderMessage"),
+                  confirmLabel: t("supLedger.deleteReminder"),
+                },
+                onPress: () => remove.submit(),
+              },
+            ]}
           />
         </View>
       ) : null}

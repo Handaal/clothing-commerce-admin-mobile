@@ -8,6 +8,7 @@ import { useI18n } from "../src/i18n";
 import { ReportsDashboardScreen } from "../src/reporting/ReportsDashboardScreen";
 import { dashboardReport, fakeReportingAdapter } from "../src/reporting/test-fixtures";
 import { GlobalSearchScreen } from "../src/search/GlobalSearchScreen";
+import { SiteTextScreen, type SiteTextClient } from "../src/storefront/SiteTextScreen";
 import { ReceiptForm } from "../src/settings/ReceiptForm";
 import { receipt } from "../src/settings/test-fixtures";
 import {
@@ -36,7 +37,7 @@ import { SwipeRow } from "../src/ui/SwipeRow";
 import { ThemeToggle } from "../src/ui/ThemeToggle";
 import { DateField, DateRangeField, DateTimeField } from "../src/ui/DatePicker";
 
-type Panel = "home" | "reports" | "search" | "parts" | "receipt";
+type Panel = "home" | "reports" | "search" | "parts" | "receipt" | "sitetext";
 
 /**
  * Development-only layout gallery (not reachable in production builds). Renders the owner-facing
@@ -99,6 +100,12 @@ function sampleClient(): TenantCommerceClient {
   } as unknown as TenantCommerceClient;
 }
 
+/** Site text with nothing saved (Arabic website off); saving just echoes the document back. */
+const siteTextClient: SiteTextClient = {
+  getStorefrontSiteText: async () => ({ siteText: {}, updatedAt: null }),
+  updateStorefrontSiteText: async ({ siteText }) => ({ siteText, updatedAt: null }),
+} as SiteTextClient;
+
 function Gallery() {
   const { t } = useI18n();
   const [panel, setPanel] = useState<Panel>("home");
@@ -123,6 +130,7 @@ function Gallery() {
         { value: "search", label: "Search" },
         { value: "parts", label: "Parts" },
         { value: "receipt", label: "Receipt" },
+        { value: "sitetext", label: "Site text" },
       ]}
       selected={panel}
       onSelect={setPanel}
@@ -138,6 +146,23 @@ function Gallery() {
           canRead
           onOpen={() => undefined}
           onBack={() => setPanel("home")}
+        />
+      </View>
+    );
+  }
+  if (panel === "sitetext") {
+    return (
+      <View style={{ flex: 1 }}>
+        <View style={{ padding: 12 }}>
+          <ThemeToggle />
+          <LanguageToggle />
+          {tabs}
+        </View>
+        <SiteTextScreen
+          client={siteTextClient}
+          canManage
+          onBack={() => setPanel("home")}
+          generateIdempotencyKey={() => "gallery"}
         />
       </View>
     );

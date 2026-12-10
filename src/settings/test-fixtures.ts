@@ -25,6 +25,9 @@ export const business: BusinessSettings = {
   country: "EG",
   taxIdentifier: "TAX-1001",
   defaultCurrency: "EGP",
+  businessDayStartHour: 0,
+  cashierDiscountLimitPercent: 100,
+  requireRefundApproval: false,
 };
 export const brand: BrandSettings = {
   id: "brand-1",

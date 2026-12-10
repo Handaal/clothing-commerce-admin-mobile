@@ -411,6 +411,9 @@ describe("SDK 0.14.0 settings adapter", () => {
       country: "EG",
       taxIdentifier: "TAX-1",
       defaultCurrency: "EGP",
+      businessDayStartHour: 6,
+      cashierDiscountLimitPercent: 20,
+      requireRefundApproval: true,
     };
     await expect(adapter.updateBusiness(draft)).rejects.toBeInstanceOf(ApiNetworkError);
     await adapter.updateBusiness(draft);

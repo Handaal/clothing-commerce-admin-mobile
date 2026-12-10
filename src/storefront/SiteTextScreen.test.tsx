@@ -66,6 +66,7 @@ describe("SiteTextScreen", () => {
     fireEvent.change(input("site-text-footerTagline"), { target: { value: "Made for the heat." } });
     fireEvent.click(screen.getByTestId("site-text-announcements-customize"));
     fireEvent.change(input("site-text-announcements-0"), { target: { value: "Free returns" } });
+    fireEvent.click(screen.getByTestId("site-text-announcements-2-menu"));
     fireEvent.click(screen.getByTestId("site-text-announcements-2-remove"));
     fireEvent.click(screen.getByTestId("site-text-save"));
 
@@ -91,12 +92,25 @@ describe("SiteTextScreen", () => {
       updatedAt: "2026-11-23T10:00:00.000Z",
     });
     renderScreen(client);
-    fireEvent.click(await screen.findByTestId("site-text-faqItems-0-remove"));
+    fireEvent.click(await screen.findByTestId("site-text-faqItems-0-menu"));
+    fireEvent.click(screen.getByTestId("site-text-faqItems-0-remove"));
     fireEvent.click(screen.getByTestId("site-text-termsSections-customize"));
     fireEvent.click(screen.getByTestId("site-text-termsSections-reset"));
     fireEvent.click(screen.getByTestId("site-text-save"));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update.mock.calls[0]![0].siteText).toMatchObject({ faqItems: [], termsSections: null });
+  });
+
+  it("the Arabic website is off by default and is saved when turned on (SDK 0.75)", async () => {
+    const { client, update } = fakeClient();
+    renderScreen(client);
+    const toggle = await screen.findByTestId("site-text-arabic-website");
+    expect(screen.getByText(/English only/u)).toBeDefined();
+    fireEvent.click(toggle);
+    expect(screen.getByText(/switch between English and Arabic/u)).toBeDefined();
+    fireEvent.click(screen.getByTestId("site-text-save"));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]![0].siteText).toMatchObject({ arabicWebsite: true });
   });
 
   it("blocks saving and explains invalid values", async () => {

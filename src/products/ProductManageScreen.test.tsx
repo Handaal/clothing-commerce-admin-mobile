@@ -308,8 +308,12 @@ describe("ProductManageScreen", () => {
     renderScreen();
     fireEvent.click(await screen.findByTestId("section-media"));
     expect(await screen.findByTestId(`media-${A}`)).toBeTruthy();
+    // Each photo's actions sit behind one pencil button that opens a sheet.
+    fireEvent.click(screen.getByTestId(`media-menu-${A}`));
     expect(screen.queryByTestId(`media-main-${A}`)).toBeNull(); // already the main photo
+    fireEvent.click(screen.getByTestId(`media-menu-${A}-cancel`));
 
+    fireEvent.click(screen.getByTestId(`media-menu-${B}`));
     fireEvent.click(screen.getByTestId(`media-main-${B}`));
     await waitFor(() =>
       expect(mocks.updateProductMedia).toHaveBeenCalledWith(
@@ -317,6 +321,7 @@ describe("ProductManageScreen", () => {
       ),
     );
 
+    fireEvent.click(screen.getByTestId(`media-menu-${A}`));
     fireEvent.click(screen.getByTestId(`media-down-${A}`));
     await waitFor(() =>
       expect(mocks.reorderProductMedia).toHaveBeenCalledWith(

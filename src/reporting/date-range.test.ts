@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { customDateRange, reportPeriodQuery, validateCustomDateRange } from "./date-range";
+import {
+  customDateRange,
+  reportPeriodQuery,
+  setBusinessDayStartHour,
+  validateCustomDateRange,
+} from "./date-range";
 
 describe("reporting custom tenant-local dates", () => {
   it("accepts an ordered YYYY-MM-DD range without timezone conversion", () => {
@@ -37,5 +42,21 @@ describe("reporting custom tenant-local dates", () => {
       startDate: "2026-08-27",
       endDate: "2026-09-25",
     });
+  });
+
+  it("counts the hours before the business day start toward the day before", () => {
+    setBusinessDayStartHour(6);
+    try {
+      expect(reportPeriodQuery({ preset: "today" }, new Date(2026, 8, 25, 3, 0, 0))).toEqual({
+        startDate: "2026-09-24",
+        endDate: "2026-09-24",
+      });
+      expect(reportPeriodQuery({ preset: "today" }, new Date(2026, 8, 25, 7, 0, 0))).toEqual({
+        startDate: "2026-09-25",
+        endDate: "2026-09-25",
+      });
+    } finally {
+      setBusinessDayStartHour(0);
+    }
   });
 });

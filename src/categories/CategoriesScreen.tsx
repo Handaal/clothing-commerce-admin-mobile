@@ -16,6 +16,7 @@ import {
   type CategoryArgs,
 } from "../catalog/operations";
 import { useI18n } from "../i18n";
+import { ArabicTextSection } from "../storefront/ArabicTextSection";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { CatalogWriteError, useOnSuccess } from "../products/catalog-write-ui";
 import { orderCategories } from "../products/ProductOptionsSection";
@@ -168,6 +169,7 @@ function CategoriesContent({
                   reload();
                 }}
               />
+              <ArabicTextSection client={client} entityType="category" entityId={category.id} />
               <Divider />
               <CatalogImageField
                 client={client}

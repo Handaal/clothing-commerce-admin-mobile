@@ -41,6 +41,7 @@ import {
   BranchForm,
   BusinessForm,
   CommerceForm,
+  discountLimitLabel,
   InventoryLocationCreateForm,
   RegisterForm,
   WarehouseCreateForm,
@@ -49,6 +50,7 @@ import { ReceiptForm } from "./ReceiptForm";
 import { ReceiptPreview } from "./ReceiptPreview";
 import type { MeContextResponse } from "@shifted/clothing-commerce-sdk";
 import { formatDateTimeOr } from "../i18n/format-date";
+import { LicenceRows } from "../licence/Licence";
 
 export type SettingsSectionKey =
   | "business"
@@ -159,9 +161,30 @@ function BusinessContent({
               <InfoRow label={t("set.contactEmail")} value={business.contactEmail} />
               <InfoRow label={t("set.contactPhone")} value={business.contactPhone} />
               <InfoRow label={t("set.timezone")} value={business.timezone} />
+              <InfoRow
+                label={t("set.businessDayStart")}
+                value={
+                  business.businessDayStartHour === 0
+                    ? t("set.businessDayStartCalendar")
+                    : `${String(business.businessDayStartHour).padStart(2, "0")}:00`
+                }
+              />
+              <InfoRow
+                label={t("set.discountLimit")}
+                value={discountLimitLabel(t, business.cashierDiscountLimitPercent)}
+              />
+              <InfoRow
+                label={t("set.refundApproval")}
+                value={
+                  business.requireRefundApproval
+                    ? t("set.refundApprovalOn")
+                    : t("set.refundApprovalOff")
+                }
+              />
               <InfoRow label={t("set.country")} value={business.country} />
               <InfoRow label={t("set.taxIdentifier")} value={business.taxIdentifier} />
               <InfoRow label={t("set.defaultCurrency")} value={business.defaultCurrency} />
+              <LicenceRows />
             </View>
           )
         }

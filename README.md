@@ -8,8 +8,8 @@ Expo / React Native management app for a business's authorized owners and manage
 owns all business rules, authorization, and persistence. This app uses the packed SDK; it is not
 a cashier/POS, shopping app, platform super-admin, or visual website layout builder.
 
-**Current local baseline: 2026-12-08, SDK 0.69.0.** Work through SDK 0.69.0 is pushed on
-`feat/mobile-ui-refresh-sdk-0.19` (open PR #24), including the 0.69.0 cash drawer report.
+**Current local baseline: 2026-12-09, SDK 0.72.0.** Work through SDK 0.69.0 (cash drawer report) is
+merged into `main` (PR #24); 0.70.0 (shifts per cashier, business day setting) and 0.72.0 (shop licence: activation key in setup, "activate on the POS" screen, Home notice, Business settings rows) and 0.71.0 (shift number, cash in/out and summary in the drawer report; discount limit and refund approval settings; payroll leave deductions) are local and uncommitted.
 New collaborators: read the API repository's
 [hand-over guide](https://github.com/Handaal/clothing-commerce-api/blob/feat/pos-pin-provider/docs/platform/handover.md) first. [Current client work](docs/current-client-work.md) describes the recent UI,
 workflows, source locations, tests, and known issues. The API repository's
@@ -48,13 +48,13 @@ selects/revalidates the business, loads `getContext`, and supplies a stable tena
 No client visibility check replaces API authorization, and no server secret or direct Supabase
 business-table access belongs in this repository.
 
-- SDK: `file:vendor/shifted-clothing-commerce-sdk-0.69.0.tgz`.
+- SDK: `file:vendor/shifted-clothing-commerce-sdk-0.72.0.tgz`.
 - The exact SHA-256 is frozen in `src/sdk-artifact.test.ts` and verified against the vendored file.
 - `src/sdk-artifact.test.ts` checks the pinned artifact. A standalone checkout installs without
   importing a sibling API source tree.
 
 ```powershell
-Get-FileHash vendor/shifted-clothing-commerce-sdk-0.69.0.tgz -Algorithm SHA256
+Get-FileHash vendor/shifted-clothing-commerce-sdk-0.72.0.tgz -Algorithm SHA256
 ```
 
 ## Configuration and startup

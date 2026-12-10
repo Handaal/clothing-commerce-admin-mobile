@@ -6,6 +6,7 @@ import type {
   AccountRecoverRequest,
   CreateBusinessInput,
   InstallationSetup,
+  LicenseStatus,
 } from "@shifted/clothing-commerce-sdk";
 import {
   createContext,
@@ -47,6 +48,8 @@ export interface SessionContextValue {
   recoverAccount: (input: AccountRecoverRequest) => Promise<void>;
   /** Public: whether this installation still needs its one-time setup. */
   getInstallationSetup: () => Promise<InstallationSetup>;
+  /** SDK 0.72, public: whether the shop is activated, its end date, and the machine code. */
+  getLicenseStatus: () => Promise<LicenseStatus>;
   /**
    * Creates the business and signs its owner in on this device. Safe to repeat with the same key and
    * details. The app stays on the setup screen (so the recovery code can be read) until `reload`.
@@ -203,6 +206,10 @@ export function SessionProvider({
     async () => ensureClient().getInstallationSetup(),
     [ensureClient],
   );
+  const getLicenseStatus = useCallback(
+    async () => ensureClient().getLicenseStatus(),
+    [ensureClient],
+  );
   const openSession = useCallback(
     async (input: AccountLoginRequest) => {
       const session = await ensureClient().login(input);
@@ -261,6 +268,7 @@ export function SessionProvider({
       signIn,
       recoverAccount,
       getInstallationSetup,
+      getLicenseStatus,
       createBusiness,
     }),
     [
@@ -272,6 +280,7 @@ export function SessionProvider({
       signIn,
       recoverAccount,
       getInstallationSetup,
+      getLicenseStatus,
       createBusiness,
     ],
   );
