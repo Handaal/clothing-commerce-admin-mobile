@@ -5,6 +5,7 @@ import { useI18n, type MessageKey } from "../i18n";
 import { formatMoneyMinor } from "../products/display";
 import { Body, DetailCard, InfoRow, SummaryStrip } from "../ui/components";
 import { useTheme } from "../ui/useTheme";
+import { GrowBar } from "../ui/animated";
 
 /**
  * The business overview on the Reports home: the owner's everyday questions answered in plain words —
@@ -42,13 +43,10 @@ function Bar({ value, max, testID }: { value: number; max: number; testID?: stri
         overflow: "hidden",
       }}
     >
-      <View
-        style={{
-          width: `${width}%`,
-          height: "100%",
-          borderRadius: 999,
-          backgroundColor: colors.accent,
-        }}
+      <GrowBar
+        axis="width"
+        size={width}
+        style={{ height: "100%", borderRadius: 999, backgroundColor: colors.accent }}
       />
     </View>
   );

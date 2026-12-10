@@ -133,7 +133,9 @@ function MyAttendance({
 
   return (
     <FormSection title={t("attendance.mySection")} icon="account-clock-outline">
-      {state.status === "loading" ? <LoadingBlock label={t("attendance.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("attendance.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <RangeError kind={state.error.kind} message={state.error.message} onRetry={reload} />
       ) : null}
@@ -343,7 +345,9 @@ function WorkforceRoster({
         </Surface>
       ) : null}
 
-      {state.status === "loading" ? <LoadingBlock label={t("attendance.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("attendance.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <RangeError kind={state.error.kind} message={state.error.message} onRetry={reload} />
       ) : null}

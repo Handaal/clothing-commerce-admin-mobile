@@ -139,7 +139,9 @@ function PayrollReport({
       description={t("payroll.reportDesc")}
       icon="file-chart-outline"
     >
-      {state.status === "loading" ? <LoadingBlock label={t("payroll.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("payroll.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <RangeError kind={state.error.kind} message={state.error.message} onRetry={reload} />
       ) : null}
@@ -335,7 +337,9 @@ function Adjustments({
         </Surface>
       ) : null}
 
-      {state.status === "loading" ? <LoadingBlock label={t("payroll.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("payroll.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <RangeError kind={state.error.kind} message={state.error.message} onRetry={reload} />
       ) : null}
@@ -393,7 +397,9 @@ function LeaveLog({
 
   return (
     <FormSection title={t("payroll.leaveSection")} description={t("payroll.leaveDesc")} icon="walk">
-      {state.status === "loading" ? <LoadingBlock label={t("payroll.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("payroll.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <RangeError kind={state.error.kind} message={state.error.message} onRetry={reload} />
       ) : null}
@@ -437,7 +443,9 @@ function PayrollSettingsForm({
       description={t("payroll.settingsDesc")}
       icon="cog-outline"
     >
-      {state.status === "loading" ? <LoadingBlock label={t("payroll.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("payroll.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <RangeError kind={state.error.kind} message={state.error.message} onRetry={reload} />
       ) : null}

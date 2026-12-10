@@ -78,7 +78,7 @@ export function OrderDetailScreen({
     return (
       <ScrollScreen>
         <PageHeader eyebrow={t("orders.title")} title={t("orderDetail.singular")} onBack={onBack} />
-        <LoadingBlock label={t("orderDetail.loading")} />
+        <LoadingBlock variant="detail" label={t("orderDetail.loading")} />
       </ScrollScreen>
     );
   }

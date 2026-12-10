@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import type { CommerceErrorKind } from "../commerce/errors";
 import { t, useI18n, type MessageKey } from "../i18n";
@@ -20,6 +21,7 @@ import { todayIsoDay } from "../ui/date-picker-model";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import type { AsyncState } from "../ui/useAsync";
+import { useRowMotion } from "../ui/animated";
 import { customDateRange, validateCustomDateRange } from "./date-range";
 import type { DatePreset, ReportDateRange, ReportMeta } from "./model";
 
@@ -180,7 +182,8 @@ export function ReportAsyncState<T>({
   children: (data: T) => ReactNode;
 }) {
   const { t } = useI18n();
-  if (state.status === "loading") return <LoadingBlock label={t("report.loading")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="metrics" label={t("report.loading")} />;
   if (state.status === "error") {
     return (
       <View testID="report-error" style={{ gap: 10 }}>
@@ -293,6 +296,7 @@ export function ReportRow({
   testID?: string;
 }) {
   const { styles, colors } = useReportRowStyles();
+  const motion = useRowMotion();
   const facts = (meta ?? []).filter(Boolean).join(" · ");
   const valueColor =
     tone === "positive"
@@ -303,7 +307,7 @@ export function ReportRow({
           ? colors.inkSubtle
           : colors.ink;
   return (
-    <View testID={testID} style={styles.row}>
+    <Animated.View testID={testID} {...motion} style={styles.row}>
       <View style={styles.copy}>
         {eyebrow ? (
           <Text numberOfLines={1} style={styles.eyebrow}>
@@ -333,7 +337,7 @@ export function ReportRow({
           ) : null}
         </View>
       ) : null}
-    </View>
+    </Animated.View>
   );
 }
 

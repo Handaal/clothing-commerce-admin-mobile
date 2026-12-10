@@ -69,7 +69,7 @@ export function SettingsAsync<T>({
   children: (data: T) => ReactNode;
 }) {
   const { t } = useI18n();
-  if (state.status === "loading") return <LoadingBlock label={t("set.loading")} />;
+  if (state.status === "loading") return <LoadingBlock variant="detail" label={t("set.loading")} />;
   if (state.status === "error") return <SettingsLoadError error={state.error} reload={reload} />;
   if (empty(state.data)) {
     return (

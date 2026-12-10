@@ -1,12 +1,14 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { type ReactNode } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { FadeInLeft, FadeInRight, ReduceMotion } from "react-native-reanimated";
 import type { ShopSetupStepId } from "@shifted/clothing-commerce-sdk";
 
 import { useI18n } from "../i18n";
 import { AppIcon } from "../ui/Icon";
-import { Body, Eyebrow, Title } from "../ui/components";
+import { Body, Eyebrow, Title, webRise } from "../ui/components";
+import { PopOnChange } from "../ui/animated";
+import { duration, easing } from "../ui/motion";
 import { spacing, typography } from "../ui/theme";
-import { useReducedMotion } from "../ui/useReducedMotion";
 import { createThemedStyles } from "../ui/useTheme";
 import { SETUP_STAGES } from "./setup-steps";
 
@@ -58,20 +60,24 @@ export function SetupProgressLine({
               <View
                 style={[styles.line, index === 0 ? styles.noLine : before && styles.lineDone]}
               />
-              <View
-                style={[
-                  styles.circle,
-                  complete && styles.circleDone,
-                  current && !complete && styles.circleCurrent,
-                  current && complete && styles.circleCurrentDone,
-                ]}
-              >
-                {complete ? (
-                  <AppIcon name="check" size={17} color={colors.onBrand} />
-                ) : (
-                  <Text style={[styles.number, current && styles.numberCurrent]}>{index + 1}</Text>
-                )}
-              </View>
+              <PopOnChange value={complete}>
+                <View
+                  style={[
+                    styles.circle,
+                    complete && styles.circleDone,
+                    current && !complete && styles.circleCurrent,
+                    current && complete && styles.circleCurrentDone,
+                  ]}
+                >
+                  {complete ? (
+                    <AppIcon name="check" size={17} color={colors.onBrand} />
+                  ) : (
+                    <Text style={[styles.number, current && styles.numberCurrent]}>
+                      {index + 1}
+                    </Text>
+                  )}
+                </View>
+              </PopOnChange>
               <View
                 style={[
                   styles.line,
@@ -93,40 +99,37 @@ export function SetupProgressLine({
   );
 }
 
-/** The stage heading under the line, entering with a short rise unless motion is reduced. */
+/**
+ * The stage heading under the line. It slides in from the side the owner is heading toward (the
+ * reading-direction "ahead" when moving on, "behind" when going back) unless motion is reduced.
+ */
 export function SetupStage({
   id,
   title,
   description,
+  forward = true,
   children,
 }: {
   id: ShopSetupStepId;
   title?: string;
   description?: string;
+  /** Moving on to a later stage (true) or back to an earlier one (false). */
+  forward?: boolean;
   children: ReactNode;
 }) {
-  const { t } = useI18n();
-  const reduce = useReducedMotion();
-  const [progress] = useState(() => new Animated.Value(reduce ? 1 : 0));
-  useEffect(() => {
-    const animation = Animated.timing(progress, {
-      toValue: 1,
-      duration: reduce ? 0 : 220,
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [progress, reduce]);
+  const { t, isRTL } = useI18n();
+  // Physical side: "ahead" is to the right in English and to the left in Arabic.
+  const fromRight = forward !== isRTL;
+  // Phones only: on web a Reanimated entrance can leave the node absolutely positioned.
+  const entering =
+    Platform.OS === "web"
+      ? undefined
+      : (fromRight ? FadeInRight : FadeInLeft)
+          .duration(duration.base)
+          .easing(easing.out)
+          .reduceMotion(ReduceMotion.System);
   return (
-    <Animated.View
-      style={{
-        gap: spacing.md,
-        opacity: progress,
-        transform: [
-          { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) },
-        ],
-      }}
-    >
+    <Animated.View entering={entering} style={{ gap: spacing.md }} {...webRise()}>
       <View style={{ gap: spacing.xs }}>
         <Eyebrow>
           {t("setup.position", {

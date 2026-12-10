@@ -1,6 +1,6 @@
 import type { TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useEffect, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { getPublicMediaBaseUrl } from "../config/env";
 import { useI18n } from "../i18n";
@@ -15,6 +15,7 @@ import type { AsyncState } from "../ui/useAsync";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import type { StorefrontContentErrors, StorefrontContentForm } from "./content-form";
+import { PressableScale } from "../ui/PressableScale";
 
 type Photo = { id: string; bucket: string; path: string; altText: string | null };
 
@@ -97,7 +98,7 @@ export function HeroProductEditor({
                 ? form.heroProductMediaId === photo.id
                 : index === 0;
               return (
-                <Pressable
+                <PressableScale
                   key={photo.id}
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
@@ -117,7 +118,7 @@ export function HeroProductEditor({
                   ) : (
                     <Text style={styles.caption}>{index + 1}</Text>
                   )}
-                </Pressable>
+                </PressableScale>
               );
             })}
           </ScrollView>

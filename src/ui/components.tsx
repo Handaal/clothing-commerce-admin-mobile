@@ -1,4 +1,13 @@
-import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Children,
+  createContext,
+  isValidElement,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -11,17 +20,31 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
   type StyleProp,
+  type TextStyle,
   type ViewProps,
   type ViewStyle,
 } from "react-native";
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { directionalIcon, endAlign, startAlign, useI18n } from "../i18n";
-import { BrandSpinner } from "./BrandSpinner";
+import { ZeeLoader } from "./ZeeLoader";
 import { FitText } from "./FitText";
+import { BottomSheet } from "./BottomSheet";
+import { AnimatedListItem, PopOnChange, useCountUp, useRowMotion } from "./animated";
 import { haptic } from "./haptics";
+import { enter, riseFromBottom, sinkToBottom, spring } from "./motion";
+import { PressableScale } from "./PressableScale";
 import { channelLabel, statusLabel, statusTone } from "./status";
 import { AppIcon, type AppIconName } from "./Icon";
 import { layout, radius, shadows, spacing, typography } from "./theme";
@@ -35,7 +58,6 @@ import { createThemedStyles } from "./useTheme";
  */
 export const webLift = { dataSet: { lift: "true" } } as unknown as ViewProps;
 const webAnim = { dataSet: { anim: "true" } } as unknown as ViewProps;
-const webSkeleton = { dataSet: { skeleton: "true" } } as unknown as ViewProps;
 
 /**
  * A content-entrance hint for web: `[data-rise]` fades + rises the node in. Pass a 1-based `index`
@@ -54,6 +76,8 @@ export function webLiftRise(index?: number): ViewProps {
   const key = index && index >= 1 && index <= 3 ? `rise-${index}` : "rise";
   return { dataSet: { lift: "true", [key]: "true" } } as unknown as ViewProps;
 }
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 function readingDirection(isRTL: boolean) {
   return {
@@ -83,6 +107,55 @@ export function Screen({ children }: { children: ReactNode }) {
   );
 }
 
+interface UnsavedBarState {
+  owner: object;
+  message: string;
+  saveLabel: string;
+  saving: boolean;
+  save: () => void;
+}
+
+const UnsavedBarContext = createContext<
+  ((next: UnsavedBarState | null, owner: object) => void) | null
+>(null);
+
+/**
+ * Lets a form anywhere inside a {@link ScrollScreen} raise the screen's floating "unsaved changes"
+ * bar while it has edits, without owning the screen. Pass `dirty: false` (or unmount) to lower it.
+ * Outside a ScrollScreen it does nothing. The bar always calls the form's latest `onSave`.
+ */
+export function useUnsavedChangesBar({
+  dirty,
+  saving = false,
+  message,
+  saveLabel,
+  onSave,
+}: {
+  dirty: boolean;
+  saving?: boolean;
+  message: string;
+  saveLabel: string;
+  onSave: () => void;
+}) {
+  const register = useContext(UnsavedBarContext);
+  const latest = useRef(onSave);
+  useEffect(() => {
+    latest.current = onSave;
+  });
+  const [owner] = useState(() => ({}));
+  useEffect(() => {
+    if (!register) return;
+    register(
+      dirty ? { owner, message, saveLabel, saving, save: () => latest.current() } : null,
+      owner,
+    );
+  }, [register, owner, dirty, saving, message, saveLabel]);
+  useEffect(() => {
+    if (!register) return;
+    return () => register(null, owner);
+  }, [register, owner]);
+}
+
 /** A vertically scrolling variant of {@link Screen}, for list and detail surfaces. */
 export function ScrollScreen({
   children,
@@ -107,6 +180,44 @@ export function ScrollScreen({
   const { styles, colors } = useStyles();
   const { dir, t } = useI18n();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // Pull-to-refresh on iPhone: the brand spinner fades in, grows and turns as the list is pulled, then
+  // stays while refreshing. (Android keeps its own brand-coloured refresh circle, which reports no
+  // pull distance to follow.)
+  const brandPull = Boolean(onRefresh) && Platform.OS === "ios";
+  const pull = useSharedValue(0);
+  const busy = useSharedValue(refreshing ? 1 : 0);
+  useEffect(() => {
+    busy.set(withTiming(refreshing ? 1 : 0, { duration: 180 }));
+  }, [refreshing, busy]);
+  const pullMotion = useAnimatedStyle(() => {
+    const reveal = Math.max(busy.get(), Math.min(1, pull.get() / 70));
+    return {
+      opacity: reveal,
+      transform: [{ scale: 0.5 + 0.5 * reveal }, { rotate: `${pull.get() * 3}deg` }],
+    };
+  });
+  // Forms inside this screen may raise the unsaved-changes bar (see useUnsavedChangesBar). Each form
+  // keeps its own entry; the bar serves the most recently edited one, and stays while any is dirty.
+  const [unsavedForms, setUnsavedForms] = useState<readonly UnsavedBarState[]>([]);
+  const [registerUnsaved] = useState(
+    () => (next: UnsavedBarState | null, owner: object) =>
+      setUnsavedForms((current) => {
+        const others = current.filter((entry) => entry.owner !== owner);
+        return next ? [...others, next] : others;
+      }),
+  );
+  const unsaved = unsavedForms[unsavedForms.length - 1];
+  const floating =
+    persistentAction ??
+    (unsaved ? (
+      <UnsavedChangesBar
+        testID="unsaved-bar"
+        message={unsaved.message}
+        saveLabel={unsaved.saveLabel}
+        saving={unsaved.saving}
+        onSave={unsaved.save}
+      />
+    ) : null);
   useEffect(() => {
     if (scrollToTopSignal === undefined) return;
     scrollRef.current?.scrollTo({ y: 0, animated: true });
@@ -121,9 +232,16 @@ export function ScrollScreen({
       >
         <ScrollView
           ref={scrollRef}
+          {...(brandPull
+            ? {
+                scrollEventThrottle: 16,
+                onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) =>
+                  pull.set(Math.max(0, -event.nativeEvent.contentOffset.y)),
+              }
+            : null)}
           contentContainerStyle={[
             styles.scrollContent,
-            persistentAction ? styles.scrollContentWithAction : null,
+            floating ? styles.scrollContentWithAction : null,
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -133,25 +251,42 @@ export function ScrollScreen({
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={onRefresh}
-                tintColor={colors.brand}
+                // iPhone: the system spinner is hidden and the brand one below follows the finger.
+                tintColor={brandPull ? "transparent" : colors.brand}
                 colors={[colors.brand]}
                 progressBackgroundColor={colors.surfaceRaised}
-                title={t("common.pullToRefresh")}
+                title={brandPull ? undefined : t("common.pullToRefresh")}
                 titleColor={colors.inkSubtle}
               />
             ) : undefined
           }
         >
-          <View style={[styles.page, wide && styles.pageWide]}>{children}</View>
+          <View style={[styles.page, wide && styles.pageWide]}>
+            <UnsavedBarContext.Provider value={registerUnsaved}>
+              {children}
+            </UnsavedBarContext.Provider>
+          </View>
         </ScrollView>
+        {brandPull ? (
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.pullIndicator, pullMotion]}
+          >
+            <ZeeLoader size={18} />
+          </Animated.View>
+        ) : null}
       </KeyboardAvoidingView>
-      {persistentAction ? (
+      {floating ? (
         <View style={styles.persistentActionLayer} pointerEvents="box-none">
-          <View
+          <Animated.View
+            entering={riseFromBottom()}
+            exiting={sinkToBottom()}
             style={[styles.persistentActionContent, wide && styles.persistentActionContentWide]}
           >
-            {persistentAction}
-          </View>
+            {floating}
+          </Animated.View>
         </View>
       ) : null}
     </SafeAreaView>
@@ -175,7 +310,7 @@ export function ActionDock({ actions }: { actions: readonly ActionDockItem[] }) 
       {actions.map((action, index) => {
         const primary = (action.emphasis ?? (index === 0 ? "primary" : "secondary")) === "primary";
         return (
-          <Pressable
+          <PressableScale
             key={`${action.label}-${index}`}
             testID={action.testID}
             accessibilityRole="button"
@@ -194,7 +329,7 @@ export function ActionDock({ actions }: { actions: readonly ActionDockItem[] }) 
             >
               {action.label}
             </Text>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </View>
@@ -410,11 +545,14 @@ export function SearchField({
   onChangeText,
   placeholder,
   testID,
+  autoFocus,
 }: {
   value: string;
   onChangeText: (value: string) => void;
   placeholder?: string;
   testID?: string;
+  /** Open the keyboard as soon as the field appears (the dedicated search screen). */
+  autoFocus?: boolean;
 }) {
   const { styles, colors } = useStyles();
   const { t, isRTL } = useI18n();
@@ -431,6 +569,8 @@ export function SearchField({
         placeholderTextColor={colors.inkSubtle}
         autoCapitalize="none"
         autoCorrect={false}
+        autoFocus={autoFocus}
+        returnKeyType="search"
         style={[styles.searchInput, readingDirection(isRTL)]}
       />
       {value ? (
@@ -480,7 +620,7 @@ export function FilterChips<T extends string>({
       {options.map((option) => {
         const active = option.value === selected;
         return (
-          <Pressable
+          <PressableScale
             key={option.value}
             testID={testIDPrefix ? `${testIDPrefix}-${option.value}` : undefined}
             accessibilityRole="button"
@@ -513,7 +653,7 @@ export function FilterChips<T extends string>({
                 </Text>
               </View>
             ) : null}
-          </Pressable>
+          </PressableScale>
         );
       })}
     </ScrollView>
@@ -537,7 +677,8 @@ export function AccordionTrigger({
 }) {
   const { styles, colors } = useStyles();
   return (
-    <Pressable
+    <PressableScale
+      scaleTo={0.985}
       testID={testID}
       accessibilityRole="button"
       accessibilityState={{ expanded }}
@@ -560,7 +701,7 @@ export function AccordionTrigger({
         ) : null}
       </View>
       <AppIcon name={expanded ? "chevron-up" : "chevron-down"} size={22} color={colors.inkSubtle} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -589,9 +730,19 @@ export function MetricCard({
       <View style={[styles.metricIcon, { backgroundColor: iconBg }]}>
         <AppIcon name={icon} size={20} color={color} />
       </View>
-      <FitText style={styles.metricValue}>{value}</FitText>
+      <CountUpFigure value={value} style={styles.metricValue} />
       <Text style={styles.metricLabel}>{label}</Text>
     </View>
+  );
+}
+
+/** A card figure that counts up to its value when first shown (and when it changes). */
+function CountUpFigure({ value, style }: { value: string; style: StyleProp<TextStyle> }) {
+  const shown = useCountUp(value);
+  return (
+    <FitText style={style} accessibilityLabel={value}>
+      {shown}
+    </FitText>
   );
 }
 
@@ -632,7 +783,7 @@ export function SummaryStrip({
               <AppIcon name={item.icon} size={18} color={color} />
             </View>
             <View style={styles.summaryMetricCopy}>
-              <FitText style={styles.summaryMetricValue}>{item.value}</FitText>
+              <CountUpFigure value={item.value} style={styles.summaryMetricValue} />
               <Text numberOfLines={1} style={styles.summaryMetricLabel}>
                 {item.label}
               </Text>
@@ -656,12 +807,13 @@ export function ResponsiveList({ children }: { children: ReactNode }) {
   return (
     <View style={styles.responsiveList}>
       {items.map((child, index) => (
-        <View
+        <AnimatedListItem
           key={isValidElement(child) && child.key !== null ? child.key : index}
+          index={index}
           style={[styles.responsiveListItem, columns === 2 && styles.responsiveListItemWide]}
         >
           {child}
-        </View>
+        </AnimatedListItem>
       ))}
     </View>
   );
@@ -695,15 +847,18 @@ export function Badge({
   const { styles, badgeStyles, badgeDotColor, badgeTextStyles } = useStyles();
   const { isRTL, dir } = useI18n();
   return (
-    <View style={[styles.badge, badgeStyles[tone], { direction: dir }]}>
-      <View style={[styles.badgeDot, { backgroundColor: badgeDotColor[tone] }]} />
-      <Text
-        testID={testID}
-        style={[styles.badgeText, badgeTextStyles[tone], readingDirection(isRTL)]}
-      >
-        {label}
-      </Text>
-    </View>
+    // A status that changes while you look at it (pending → delivered) pops once, so the change is seen.
+    <PopOnChange value={`${tone}:${label}`} style={styles.badgeHolder}>
+      <View style={[styles.badge, badgeStyles[tone], { direction: dir }]}>
+        <View style={[styles.badgeDot, { backgroundColor: badgeDotColor[tone] }]} />
+        <Text
+          testID={testID}
+          style={[styles.badgeText, badgeTextStyles[tone], readingDirection(isRTL)]}
+        >
+          {label}
+        </Text>
+      </View>
+    </PopOnChange>
   );
 }
 
@@ -750,11 +905,14 @@ export function PressableRow({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL, dir } = useI18n();
+  const motion = useRowMotion();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
+      scaleTo={0.985}
+      {...motion}
       {...webLift}
       style={({ pressed }) => [
         styles.row,
@@ -768,7 +926,7 @@ export function PressableRow({
         {children}
       </View>
       <AppIcon name={directionalIcon("chevron-right", isRTL)} size={22} color={colors.inkSubtle} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -784,9 +942,11 @@ export function SurfaceRow({
 }) {
   const { styles } = useStyles();
   const { dir } = useI18n();
+  const motion = useRowMotion();
   return (
-    <View
+    <Animated.View
       testID={testID}
+      {...motion}
       style={[styles.row, { direction: dir }, density === "compact" && styles.rowCompact]}
     >
       {/* Stacked like PressableRow's content: a title and its facts read top-to-bottom and wrap
@@ -794,7 +954,7 @@ export function SurfaceRow({
       <View style={[styles.rowContent, density === "compact" && styles.rowContentCompact]}>
         {children}
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -828,32 +988,40 @@ export function Body({ children, testID }: { children: ReactNode; testID?: strin
   );
 }
 
-export function LoadingBlock({ label }: { label: string }) {
+/**
+ * A loading state, always the animated Zee logo. `inline` (the default) is a small logo with a label,
+ * for small sections; `page` is the large logo centred, for whole-screen waits (start-up, sign-in,
+ * setup); `rows`, `detail` and `metrics` (named after the old placeholders) are the logo centred in
+ * the page while its content loads. The label is the caption, so the wait is also said in words.
+ */
+export function LoadingBlock({
+  label,
+  variant = "inline",
+}: {
+  label: string;
+  variant?: "inline" | "page" | "rows" | "detail" | "metrics";
+}) {
   const { styles } = useStyles();
   const { isRTL, dir } = useI18n();
+  if (variant !== "inline") {
+    // Whole pages and in-page requests wait on the animated Zee logo (as the website does).
+    return (
+      <View
+        style={[styles.loadingPage, variant !== "page" && styles.loadingSection]}
+        accessibilityRole="progressbar"
+        accessibilityLabel={label}
+      >
+        <ZeeLoader size={variant === "page" ? 92 : 72} delayed decorative />
+        <Text style={[styles.loadingCaption, styles.loadingPageCaption]}>{label}</Text>
+      </View>
+    );
+  }
   return (
     <View style={[styles.loadingRow, { direction: dir }]}>
-      <BrandSpinner size={22} />
+      <ZeeLoader size={24} />
       <Text style={[styles.body, readingDirection(isRTL)]}>{label}</Text>
     </View>
   );
-}
-
-/**
- * A single shimmering placeholder bar. On web it pulses via the global `[data-skeleton]` keyframe; on
- * native it is a static muted bar. Compose several into a {@link SkeletonRows} list.
- */
-export function SkeletonBar({
-  width = "100%",
-  height = 14,
-  style,
-}: {
-  width?: number | `${number}%`;
-  height?: number;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const { styles } = useStyles();
-  return <View {...webSkeleton} style={[styles.skeletonBar, { width, height }, style]} />;
 }
 
 /**
@@ -862,18 +1030,66 @@ export function SkeletonBar({
  */
 export function SkeletonRows({ rows = 4, testID }: { rows?: number; testID?: string }) {
   const { styles } = useStyles();
+  const { t } = useI18n();
+  // Kept under its old name for the list screens: a list that is loading shows the animated logo.
+  if (rows <= 1) {
+    return (
+      <View testID={testID} style={styles.loadingInlineLogo}>
+        <ZeeLoader size={24} />
+      </View>
+    );
+  }
   return (
-    <View testID={testID} style={styles.skeletonList} accessibilityRole="progressbar">
-      {Array.from({ length: rows }).map((_, index) => (
-        <View key={index} style={styles.skeletonRow}>
-          <View {...webSkeleton} style={styles.skeletonTile} />
-          <View style={styles.skeletonRowCopy}>
-            <SkeletonBar width="62%" height={13} />
-            <SkeletonBar width="40%" height={11} />
-          </View>
-          <SkeletonBar width={48} height={20} />
-        </View>
-      ))}
+    <View
+      testID={testID}
+      style={[styles.loadingPage, styles.loadingSection]}
+      accessibilityRole="progressbar"
+      accessibilityLabel={t("common.loading")}
+    >
+      <ZeeLoader size={72} delayed decorative />
+    </View>
+  );
+}
+
+/**
+ * A floating bar for long forms: it rises from the bottom as soon as something is edited, says the
+ * changes are not saved yet, and offers Save without scrolling back down. Pass it to
+ * `ScrollScreen`'s `persistentAction` only while the form is dirty, so it leaves once saved.
+ */
+export function UnsavedChangesBar({
+  message,
+  saveLabel,
+  onSave,
+  saving = false,
+  testID,
+}: {
+  message: string;
+  saveLabel: string;
+  onSave: () => void;
+  saving?: boolean;
+  testID?: string;
+}) {
+  const { styles, colors } = useStyles();
+  const { isRTL, dir } = useI18n();
+  return (
+    <View testID={testID} style={[styles.unsavedBar, { direction: dir }]}>
+      <AppIcon name="pencil-circle-outline" size={20} color={colors.warning} />
+      <Text numberOfLines={2} style={[styles.unsavedBarText, readingDirection(isRTL)]}>
+        {message}
+      </Text>
+      <PressableScale
+        testID={testID ? `${testID}-save` : undefined}
+        accessibilityRole="button"
+        disabled={saving}
+        onPress={onSave}
+        style={({ pressed }) => [
+          styles.unsavedBarButton,
+          saving && styles.buttonDisabled,
+          pressed && styles.buttonPressed,
+        ]}
+      >
+        <Text style={styles.unsavedBarButtonText}>{saveLabel}</Text>
+      </PressableScale>
     </View>
   );
 }
@@ -896,7 +1112,7 @@ export function PrimaryButton({
   const { styles, colors } = useStyles();
   const { isRTL, dir } = useI18n();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       disabled={disabled}
@@ -926,7 +1142,7 @@ export function PrimaryButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -946,7 +1162,7 @@ export function HeaderIconButton({
   const { styles, colors } = useStyles();
   const primary = variant === "primary";
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -959,7 +1175,7 @@ export function HeaderIconButton({
       ]}
     >
       <AppIcon name={icon} size={18} color={primary ? colors.onBrand : colors.brand} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -989,7 +1205,7 @@ export function TextButton({
   const danger = tone === "danger";
   const tint = danger ? colors.danger : colors.brand;
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
@@ -1007,7 +1223,7 @@ export function TextButton({
       <Text style={[styles.textButtonLabel, { color: tint }, readingDirection(isRTL)]}>
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -1141,7 +1357,7 @@ export function EmptyState({
 }) {
   const { styles, colors } = useStyles();
   return (
-    <View style={styles.emptyState} {...webRise()}>
+    <Animated.View entering={enter()} style={styles.emptyState} {...webRise()}>
       {/* A layered, illustration-style mark: two concentric halo rings behind the icon tile with a
           small accent dot — more crafted and premium than a lone icon, with no image asset. */}
       <View style={styles.emptyArt}>
@@ -1156,7 +1372,7 @@ export function EmptyState({
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyMessage}>{message}</Text>
       {action ? <View style={styles.emptyAction}>{action}</View> : null}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -1384,7 +1600,7 @@ export function Checkbox({
 }) {
   const { styles, colors } = useStyles();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="checkbox"
       accessibilityState={{ checked, disabled }}
@@ -1400,7 +1616,7 @@ export function Checkbox({
         {checked ? <AppIcon name="check-bold" size={14} color={colors.onBrand} /> : null}
       </View>
       {label ? <Text style={styles.checkLabel}>{label}</Text> : null}
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -1423,7 +1639,28 @@ export function Toggle({
   testID?: string;
   disabled?: boolean;
 }) {
-  const { styles } = useStyles();
+  const { styles, colors } = useStyles();
+  // Phones slide the knob and blend the track colour; the web build does the same with CSS.
+  const native = Platform.OS !== "web";
+  const progress = useSharedValue(value ? 1 : 0);
+  useEffect(() => {
+    progress.set(withSpring(value ? 1 : 0, spring.settle));
+  }, [value, progress]);
+  // Web theme colours are CSS variables, which cannot be blended, so the blend is phones-only.
+  const trackMotion = useAnimatedStyle(() =>
+    native
+      ? {
+          backgroundColor: interpolateColor(
+            progress.get(),
+            [0, 1],
+            [colors.borderStrong, colors.brand],
+          ),
+        }
+      : {},
+  );
+  const knobMotion = useAnimatedStyle(() => ({
+    transform: [{ translateX: 20 * progress.get() }],
+  }));
   const body = (
     <Pressable
       testID={testID}
@@ -1434,16 +1671,19 @@ export function Toggle({
       onPress={() => onValueChange(!value)}
       style={({ pressed }) => [styles.toggleControl, pressed && styles.buttonPressed]}
     >
-      <View
+      <Animated.View
         style={[
           styles.toggleTrack,
-          value && styles.toggleTrackOn,
+          native ? trackMotion : value && styles.toggleTrackOn,
           disabled && styles.toggleDisabled,
         ]}
         {...webAnim}
       >
-        <View style={[styles.toggleKnob, value && styles.toggleKnobOn]} {...webAnim} />
-      </View>
+        <Animated.View
+          style={[styles.toggleKnob, native ? knobMotion : value && styles.toggleKnobOn]}
+          {...webAnim}
+        />
+      </Animated.View>
     </Pressable>
   );
   if (!label && !description) return body;
@@ -1481,7 +1721,7 @@ export function ConfirmButton({
   const { t } = useI18n();
   return (
     <View style={{ gap: 6 }}>
-      <Pressable
+      <PressableScale
         testID={testID}
         accessibilityRole="button"
         disabled={disabled}
@@ -1509,7 +1749,7 @@ export function ConfirmButton({
           color={colors.onBrand}
         />
         <Text style={styles.buttonText}>{armed ? confirmLabel : label}</Text>
-      </Pressable>
+      </PressableScale>
       {armed ? <TextButton label={t("common.cancel")} onPress={() => setArmed(false)} /> : null}
     </View>
   );
@@ -1547,13 +1787,22 @@ export function ConfirmDialog({
   const { colors, styles } = useStyles();
   const { t, dir } = useI18n();
   const accent = tone === "danger" ? colors.danger : colors.brand;
+  // Phones: the card settles in from slightly smaller while the backdrop fades (web keeps the fade).
+  const native = Platform.OS !== "web";
+  const appear = useSharedValue(visible ? 1 : 0);
+  useEffect(() => {
+    appear.set(visible ? withSpring(1, spring.settle) : 0);
+  }, [visible, appear]);
+  const cardMotion = useAnimatedStyle(() =>
+    native ? { opacity: appear.get(), transform: [{ scale: 0.94 + 0.06 * appear.get() }] } : {},
+  );
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <Pressable style={styles.dialogOverlay} accessibilityLabel={cancelLabel} onPress={onCancel}>
         {/* Inner press is swallowed so tapping the card never dismisses; only the scrim / Cancel do. */}
-        <Pressable
+        <AnimatedPressable
           testID={testID}
-          style={[styles.dialogCard, { direction: dir }]}
+          style={[styles.dialogCard, { direction: dir }, cardMotion]}
           onPress={() => {}}
         >
           <View
@@ -1567,15 +1816,15 @@ export function ConfirmDialog({
           <Text style={styles.dialogTitle}>{title}</Text>
           <Text style={styles.dialogMessage}>{message}</Text>
           <View style={styles.dialogActions}>
-            <Pressable
+            <PressableScale
               testID={testID ? `${testID}-cancel` : undefined}
               accessibilityRole="button"
               onPress={onCancel}
               style={({ pressed }) => [styles.dialogCancel, pressed && styles.buttonPressed]}
             >
               <Text style={styles.dialogCancelText}>{cancelLabel ?? t("common.cancel")}</Text>
-            </Pressable>
-            <Pressable
+            </PressableScale>
+            <PressableScale
               testID={testID ? `${testID}-confirm` : undefined}
               accessibilityRole="button"
               onPress={() => {
@@ -1589,9 +1838,9 @@ export function ConfirmDialog({
               ]}
             >
               <Text style={styles.dialogConfirmText}>{confirmLabel}</Text>
-            </Pressable>
+            </PressableScale>
           </View>
-        </Pressable>
+        </AnimatedPressable>
       </Pressable>
     </Modal>
   );
@@ -1659,7 +1908,7 @@ export function SelectField({
       {list.map((option) => {
         const isSelected = option.value === selected;
         return (
-          <Pressable
+          <PressableScale
             key={option.value}
             testID={testIDPrefix ? `${testIDPrefix}-${option.value}` : undefined}
             accessibilityRole="button"
@@ -1688,7 +1937,7 @@ export function SelectField({
             >
               {option.label}
             </Text>
-          </Pressable>
+          </PressableScale>
         );
       })}
     </View>
@@ -1707,7 +1956,7 @@ export function SelectField({
           testIDPrefix={testIDPrefix}
         />
       ) : collapsed ? (
-        <Pressable
+        <PressableScale
           testID={testIDPrefix ? `${testIDPrefix}-trigger` : undefined}
           accessibilityRole="button"
           accessibilityLabel={label}
@@ -1730,55 +1979,48 @@ export function SelectField({
             {selectedOption?.label ?? placeholder ?? t("common.choose")}
           </Text>
           <AppIcon name="chevron-down" size={20} color={colors.inkSubtle} />
-        </Pressable>
+        </PressableScale>
       ) : (
         renderOptions(options)
       )}
       <FieldError message={error} testID={testIDPrefix ? `${testIDPrefix}-error` : undefined} />
       {collapsed ? (
-        <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
-          <Pressable
-            style={styles.sheetOverlay}
-            accessibilityLabel={t("common.close")}
-            onPress={close}
-          >
+        <BottomSheet
+          visible={open}
+          onClose={close}
+          overlayStyle={styles.sheetOverlay}
+          overlayLabel={t("common.close")}
+          testID={testIDPrefix ? `${testIDPrefix}-sheet` : undefined}
+          sheetStyle={[styles.sheetCard, { direction: dir }]}
+        >
+          <View style={styles.sheetHeader}>
+            <Text style={[styles.sheetTitle, readingDirection(isRTL)]}>{label}</Text>
             <Pressable
-              testID={testIDPrefix ? `${testIDPrefix}-sheet` : undefined}
-              style={[styles.sheetCard, { direction: dir }]}
-              onPress={() => {}}
+              testID={testIDPrefix ? `${testIDPrefix}-close` : undefined}
+              accessibilityRole="button"
+              accessibilityLabel={t("common.close")}
+              hitSlop={8}
+              onPress={close}
+              style={({ pressed }) => [styles.sheetClose, pressed && styles.buttonPressed]}
             >
-              <View style={styles.sheetHeader}>
-                <Text style={[styles.sheetTitle, readingDirection(isRTL)]}>{label}</Text>
-                <Pressable
-                  testID={testIDPrefix ? `${testIDPrefix}-close` : undefined}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("common.close")}
-                  hitSlop={8}
-                  onPress={close}
-                  style={({ pressed }) => [styles.sheetClose, pressed && styles.buttonPressed]}
-                >
-                  <AppIcon name="close" size={22} color={colors.inkMuted} />
-                </Pressable>
-              </View>
-              {options.length > SELECT_SEARCH_LIMIT ? (
-                <SearchField
-                  testID={testIDPrefix ? `${testIDPrefix}-search` : undefined}
-                  value={query}
-                  onChangeText={setQuery}
-                />
-              ) : null}
-              <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
-                {sheetOptions.length === 0 ? (
-                  <Text style={styles.body}>
-                    {t("common.noResultsBody", { query: query.trim() })}
-                  </Text>
-                ) : (
-                  renderOptions(sheetOptions, close)
-                )}
-              </ScrollView>
+              <AppIcon name="close" size={22} color={colors.inkMuted} />
             </Pressable>
-          </Pressable>
-        </Modal>
+          </View>
+          {options.length > SELECT_SEARCH_LIMIT ? (
+            <SearchField
+              testID={testIDPrefix ? `${testIDPrefix}-search` : undefined}
+              value={query}
+              onChangeText={setQuery}
+            />
+          ) : null}
+          <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
+            {sheetOptions.length === 0 ? (
+              <Text style={styles.body}>{t("common.noResultsBody", { query: query.trim() })}</Text>
+            ) : (
+              renderOptions(sheetOptions, close)
+            )}
+          </ScrollView>
+        </BottomSheet>
       ) : null}
     </View>
   );
@@ -1872,7 +2114,41 @@ const useStyles = createThemedStyles((colors) => {
       paddingHorizontal: spacing.xl,
     },
     persistentActionContent: { width: "100%", maxWidth: layout.contentMaxWidth },
+    pullIndicator: {
+      position: "absolute",
+      top: spacing.md,
+      alignSelf: "center",
+      width: 36,
+      height: 36,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: radius.pill,
+      backgroundColor: colors.surfaceRaised,
+      ...shadows.raised,
+    },
     persistentActionContentWide: { maxWidth: layout.wideContentMaxWidth },
+    unsavedBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radius.lg,
+      paddingVertical: spacing.sm,
+      paddingStart: spacing.lg,
+      paddingEnd: spacing.sm,
+      backgroundColor: colors.surfaceRaised,
+      ...shadows.raised,
+    },
+    unsavedBarText: { flex: 1, color: colors.ink, ...typography.bodySmall, fontWeight: "600" },
+    unsavedBarButton: {
+      minHeight: 40,
+      justifyContent: "center",
+      paddingHorizontal: spacing.lg,
+      borderRadius: radius.md,
+      backgroundColor: colors.brand,
+    },
+    unsavedBarButtonText: { color: colors.onBrand, ...typography.bodySmall, fontWeight: "800" },
     actionDock: {
       minHeight: 58,
       flexDirection: "row",
@@ -2217,6 +2493,17 @@ const useStyles = createThemedStyles((colors) => {
     title: { color: colors.ink, ...typography.sectionTitle },
     pageTitle: { width: "100%", flexShrink: 1, color: colors.ink, ...typography.pageTitle },
     body: { color: colors.inkMuted, ...typography.body },
+    loadingPage: {
+      flexGrow: 1,
+      minHeight: 320,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.lg,
+      padding: spacing.xl,
+    },
+    loadingPageCaption: { textAlign: "center" },
+    loadingSection: { minHeight: 220, flexGrow: 0 },
+    loadingInlineLogo: { paddingVertical: spacing.md, alignItems: "flex-start" },
     loadingRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -2225,26 +2512,8 @@ const useStyles = createThemedStyles((colors) => {
       backgroundColor: colors.surfaceMuted,
       padding: spacing.lg,
     },
-    skeletonBar: { borderRadius: radius.sm, backgroundColor: colors.surfaceMuted },
-    skeletonList: { gap: spacing.md },
-    skeletonRow: {
-      minHeight: 62,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.md,
-      borderWidth: 1,
-      borderColor: colors.borderSoft,
-      borderRadius: radius.lg,
-      padding: spacing.lg,
-      backgroundColor: colors.surface,
-    },
-    skeletonTile: {
-      width: 40,
-      height: 40,
-      borderRadius: radius.md,
-      backgroundColor: colors.surfaceMuted,
-    },
-    skeletonRowCopy: { flex: 1, gap: spacing.sm },
+    badgeHolder: { alignSelf: "flex-start", maxWidth: "100%", flexShrink: 1 },
+    loadingCaption: { color: colors.inkSubtle, ...typography.caption, fontWeight: "600" },
     button: {
       minHeight: 52,
       flexDirection: "row",

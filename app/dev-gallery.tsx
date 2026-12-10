@@ -24,6 +24,7 @@ import {
 import {
   FilterChips,
   FormSection,
+  LoadingBlock,
   PageHeader,
   PressableRow,
   ScrollScreen,
@@ -71,7 +72,10 @@ function sampleClient(): TenantCommerceClient {
         }),
       ]),
     listInventory: async () =>
-      inventoryList([inventoryItem({ onHand: 0 }), inventoryItem({ variantId: "v2", onHand: 3 })]),
+      inventoryList([
+        inventoryItem({ onHand: 0, barcode: "6221234567890" }),
+        inventoryItem({ variantId: "v2", sku: "LS-001-L", onHand: 3 }),
+      ]),
     listCustomerDues: async () => ({
       items: [
         {
@@ -97,6 +101,15 @@ function sampleClient(): TenantCommerceClient {
         }),
       ]),
     listCustomers: async () => ({ items: [], pageInfo: { hasMore: false, nextCursor: null } }),
+    listCollections: async () => ({
+      collections: [
+        { id: "col1", name: "Linen Summer Edit", slug: "linen-summer", status: "active" },
+      ],
+    }),
+    listVendors: async () => ({
+      vendors: [{ id: "b1", name: "Linenworks", slug: "linenworks", status: "active" }],
+    }),
+    listCategories: async () => ({ categories: [] }),
   } as unknown as TenantCommerceClient;
 }
 
@@ -174,9 +187,7 @@ function Gallery() {
         <GlobalSearchScreen
           client={client}
           context={context}
-          onOpenOrder={() => undefined}
-          onOpenProduct={() => undefined}
-          onOpenCustomer={() => undefined}
+          onOpen={() => undefined}
           onBack={() => setPanel("home")}
         />
       </View>
@@ -216,6 +227,10 @@ function Gallery() {
             ]}
             nextLabel={(step) => t("pm.stepNext", { step: step.label })}
           />
+          <FormSection title="Loading">
+            <LoadingBlock variant="page" label="Whole-screen wait" />
+            <LoadingBlock label="Small section" />
+          </FormSection>
           <SwipeRow actions={contactActions("+201012345678", t)}>
             <PressableRow onPress={() => undefined} density="compact">
               <Text>Swipe me sideways · 2003 · Ahmed Mostafa Abdelrahman El-Sayed</Text>

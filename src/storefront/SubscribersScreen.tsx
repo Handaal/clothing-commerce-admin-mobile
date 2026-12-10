@@ -105,7 +105,9 @@ export function SubscribersScreen({ tenantId, context, onBack }: SubscribersScre
         icon="email-newsletter"
         onBack={onBack}
       />
-      {state.status === "loading" ? <LoadingBlock label={t("subs.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("subs.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <Notice
           tone="danger"

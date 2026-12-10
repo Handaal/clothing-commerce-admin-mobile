@@ -50,7 +50,7 @@ export function SupplierReceivingHistory({ adapter, supplierId }: SupplierReceiv
 
   function renderBody() {
     if (state.status === "loading") {
-      return <LoadingBlock label={t("supReceiving.loading")} />;
+      return <LoadingBlock variant="rows" label={t("supReceiving.loading")} />;
     }
 
     if (state.status === "error") {

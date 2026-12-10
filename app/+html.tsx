@@ -192,12 +192,6 @@ textarea:focus {
 }
 *::-webkit-scrollbar-thumb:hover { background: var(--c-inkSubtle); background-clip: content-box; }
 
-/* Branded loading ring — smooth continuous spin. */
-@keyframes spinner-rotate {
-  to { transform: rotate(360deg); }
-}
-[data-spinner] { animation: spinner-rotate 0.82s linear infinite; }
-
 /* Content & list-item entrance — a soft rise + fade so screens and rows feel alive, not abrupt. */
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(10px); }

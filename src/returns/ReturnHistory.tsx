@@ -49,7 +49,7 @@ export function ReturnHistory({ client, orderId, onOpenReturn }: ReturnHistoryPr
 
   function renderBody() {
     if (state.status === "loading") {
-      return <LoadingBlock label={t("returnHistory.loading")} />;
+      return <LoadingBlock variant="rows" label={t("returnHistory.loading")} />;
     }
 
     if (state.status === "error") {

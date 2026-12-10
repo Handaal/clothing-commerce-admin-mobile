@@ -144,7 +144,7 @@ function StaffDetailContent({
           onBack={onBack}
         />
         <Divider />
-        <LoadingBlock label={t("staffDetail.loading")} />
+        <LoadingBlock variant="detail" label={t("staffDetail.loading")} />
       </ScrollScreen>
     );
   }

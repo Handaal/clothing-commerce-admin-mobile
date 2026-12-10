@@ -1,8 +1,6 @@
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Animated,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -10,6 +8,7 @@ import {
   type LayoutRectangle,
   type ViewProps,
 } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useI18n, type MessageKey } from "../i18n";
@@ -21,6 +20,8 @@ import { AppIcon, type AppIconName } from "../ui/Icon";
 import { radius, shadows, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useReducedMotion } from "../ui/useReducedMotion";
+import { PopOnChange } from "../ui/animated";
+import { spring } from "../ui/motion";
 import {
   activeSectionForPath,
   managementSection,
@@ -147,29 +148,24 @@ function NavigationBar({
   const { styles } = useStyles();
   const reduceMotion = useReducedMotion();
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});
-  const [position] = useState(() => new Animated.Value(0));
+  // The highlight slides between tabs on the shared "settle" spring (Reanimated, UI thread). The first
+  // placement, and every move with Reduce Motion on, jumps straight to the tab.
+  const position = useSharedValue(0);
   const positioned = useRef(false);
   const target = layouts[selected];
 
   useLayoutEffect(() => {
     if (!target) return;
-    position.stopAnimation();
     if (!positioned.current || reduceMotion) {
-      position.setValue(target.x);
+      position.set(target.x);
       positioned.current = true;
       return;
     }
-    const animation = Animated.spring(position, {
-      toValue: target.x,
-      stiffness: 320,
-      damping: 30,
-      mass: 0.8,
-      useNativeDriver: Platform.OS !== "web",
-      isInteraction: false,
-    });
-    animation.start();
-    return () => animation.stop();
+    position.set(withSpring(target.x, spring.settle));
   }, [position, target, reduceMotion]);
+  const indicatorMotion = useAnimatedStyle(() => ({
+    transform: [{ translateX: position.get() }],
+  }));
 
   return (
     <SafeAreaView edges={["bottom"]} pointerEvents="box-none" style={styles.navigationSafeArea}>
@@ -186,12 +182,8 @@ function NavigationBar({
               accessible={false}
               style={[
                 styles.navigationIndicator,
-                {
-                  width: target.width,
-                  height: target.height,
-                  top: target.y,
-                  transform: [{ translateX: position }],
-                },
+                { width: target.width, height: target.height, top: target.y },
+                indicatorMotion,
               ]}
             />
           </View>
@@ -229,13 +221,16 @@ function NavigationBar({
               <View>
                 <NavigationIcon name={item.icon} active={active} reduceMotion={reduceMotion} />
                 {item.badge ? (
-                  <View
-                    testID={`nav-${item.id}-badge`}
-                    accessibilityLabel={String(item.badge)}
-                    style={styles.badge}
-                  >
-                    <Text style={styles.badgeText}>{item.badge > 99 ? "99+" : item.badge}</Text>
-                  </View>
+                  // A new order or low-stock item bumps the count with a small pop.
+                  <PopOnChange value={item.badge} style={styles.badgeHolder}>
+                    <View
+                      testID={`nav-${item.id}-badge`}
+                      accessibilityLabel={String(item.badge)}
+                      style={styles.badge}
+                    >
+                      <Text style={styles.badgeText}>{item.badge > 99 ? "99+" : item.badge}</Text>
+                    </View>
+                  </PopOnChange>
                 ) : null}
               </View>
               <Text style={[styles.navigationLabel, active && styles.navigationLabelActive]}>
@@ -259,36 +254,16 @@ function NavigationIcon({
   reduceMotion: boolean;
 }) {
   const { styles, colors } = useStyles();
-  const [focus] = useState(() => new Animated.Value(active ? 1 : 0));
+  const focus = useSharedValue(active ? 1 : 0);
   useEffect(() => {
-    if (reduceMotion) {
-      focus.setValue(active ? 1 : 0);
-      return;
-    }
-    const animation = Animated.spring(focus, {
-      toValue: active ? 1 : 0,
-      stiffness: 360,
-      damping: 20,
-      mass: 0.6,
-      useNativeDriver: Platform.OS !== "web",
-      isInteraction: false,
-    });
-    animation.start();
-    return () => animation.stop();
+    focus.set(reduceMotion ? (active ? 1 : 0) : withSpring(active ? 1 : 0, spring.press));
   }, [active, reduceMotion, focus]);
+  // The active tab's icon lifts 2px and grows 10%.
+  const iconMotion = useAnimatedStyle(() => ({
+    transform: [{ translateY: -2 * focus.get() }, { scale: 1 + 0.1 * focus.get() }],
+  }));
   return (
-    <Animated.View
-      {...webNavigationIcon}
-      style={[
-        styles.iconContainer,
-        {
-          transform: [
-            { translateY: focus.interpolate({ inputRange: [0, 1], outputRange: [0, -2] }) },
-            { scale: focus.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] }) },
-          ],
-        },
-      ]}
-    >
+    <Animated.View {...webNavigationIcon} style={[styles.iconContainer, iconMotion]}>
       <AppIcon name={name} size={22} color={active ? colors.onBrand : colors.inkSubtle} />
     </Animated.View>
   );
@@ -371,10 +346,8 @@ const useStyles = createThemedStyles((colors) => {
       letterSpacing: 0.15,
     },
     navigationLabelActive: { color: colors.onBrand, fontWeight: "800" },
+    badgeHolder: { position: "absolute", top: -4, right: -6 },
     badge: {
-      position: "absolute",
-      top: -4,
-      right: -6,
       minWidth: 18,
       height: 18,
       paddingHorizontal: 4,

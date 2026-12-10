@@ -42,6 +42,7 @@ import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
 import { createThemedStyles } from "../ui/useTheme";
 import { CatalogImageField } from "../catalog/CatalogImageField";
+import { useUndoToast } from "../ui/undo";
 import { SizeGuideEditor } from "./SizeGuideEditor";
 
 type Category = CategoryListResponse["categories"][number];
@@ -121,7 +122,7 @@ function CategoriesContent({
       </Surface>
 
       <SectionHeading title={t("cat.listTitle")} />
-      {state.status === "loading" ? <LoadingBlock label={t("cat.loading")} /> : null}
+      {state.status === "loading" ? <LoadingBlock variant="rows" label={t("cat.loading")} /> : null}
       {state.status === "error" ? (
         <Notice
           tone="danger"
@@ -353,7 +354,17 @@ function ArchiveToggle({
       setCategoryStatus(client, { categoryId: category.id, status }, key),
     generateKey,
   );
-  useOnSuccess(mutation.state, () => onSaved());
+  const undoToast = useUndoToast();
+  useOnSuccess(mutation.state, (saved) => {
+    onSaved();
+    if (saved.status === "archived")
+      undoToast(
+        t("cat.archivedToast"),
+        () =>
+          setCategoryStatus(client, { categoryId: category.id, status: "active" }, generateKey()),
+        onSaved,
+      );
+  });
   return (
     <View style={{ gap: spacing.sm }}>
       <Body>{archived ? t("cat.restoreHelp") : t("cat.archiveHelp")}</Body>

@@ -11,7 +11,7 @@ export default function SetupRoute() {
   if (state.phase !== "ready")
     return (
       <Screen>
-        <LoadingBlock label={t("setup.loading")} />
+        <LoadingBlock variant="page" label={t("setup.loading")} />
       </Screen>
     );
   if (!canRunShopSetup(state.context)) return <Redirect href="/" />;

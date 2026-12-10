@@ -1,10 +1,11 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useI18n, type MessageKey } from "../i18n";
 import { FormSection } from "./components";
 import { AppIcon, type AppIconName } from "./Icon";
 import { radius, spacing, type ThemeMode, typography } from "./theme";
 import { createThemedStyles, useTheme } from "./useTheme";
+import { PressableScale } from "./PressableScale";
 
 const OPTIONS: readonly { mode: ThemeMode; labelKey: MessageKey; icon: AppIconName }[] = [
   { mode: "system", labelKey: "theme.system", icon: "cellphone-cog" },
@@ -31,7 +32,7 @@ export function ThemeToggle() {
         {OPTIONS.map((option) => {
           const active = option.mode === mode;
           return (
-            <Pressable
+            <PressableScale
               key={option.mode}
               testID={`theme-${option.mode}`}
               accessibilityRole="radio"
@@ -51,7 +52,7 @@ export function ThemeToggle() {
               <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
                 {t(option.labelKey)}
               </Text>
-            </Pressable>
+            </PressableScale>
           );
         })}
       </View>

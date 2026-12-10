@@ -86,7 +86,9 @@ export function PromotionTargetSelector({
         placeholder={t("promoTgt.searchPlaceholder")}
         testID="promotion-target-search"
       />
-      {state.status === "loading" ? <LoadingBlock label={t("promoTgt.loadingProducts")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("promoTgt.loadingProducts")} />
+      ) : null}
       {state.status === "error" ? (
         <>
           <Title>{errorHeading(state.error.kind)}</Title>
@@ -147,7 +149,9 @@ function SelectedProductTarget({
         testID="promotion-target-add-product"
         onPress={() => onAdd({ target: { productId, variantId: null }, label: productName })}
       />
-      {state.status === "loading" ? <LoadingBlock label={t("promoTgt.loadingVariants")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("promoTgt.loadingVariants")} />
+      ) : null}
       {state.status === "error" ? (
         <>
           <Body>{state.error.message}</Body>

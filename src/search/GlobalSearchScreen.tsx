@@ -1,8 +1,12 @@
 import type {
+  CategoryListResponse,
+  CollectionListResponse,
   CustomerListResponse,
   MeContextResponse,
   ProductListResponse,
+  PromotionSummary,
   TenantCommerceClient,
+  VendorListResponse,
 } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -10,9 +14,19 @@ import { StyleSheet, Text, View } from "react-native";
 import { collectAllPages } from "../commerce/pagination";
 import { cachedRead } from "../home/signals";
 import { useI18n } from "../i18n";
+import { loadAllInventory, type InventoryItem } from "../inventory/load";
 import { formatOrderDate } from "../orders/display";
 import { loadAllOrders, type OrderListItem } from "../orders/load";
 import { formatMoneyMinor } from "../products/display";
+import { promotionCapabilities } from "../promotions/capabilities";
+import { loadAllPromotions } from "../promotions/load";
+import { resolveStaffAdapter } from "../staff/adapter";
+import { staffCapabilities } from "../staff/capabilities";
+import { loadAllStaff } from "../staff/load";
+import type { StaffSummary } from "../staff/model";
+import { resolveSupplierAdapter } from "../suppliers/adapter";
+import { loadAllSuppliers } from "../suppliers/load";
+import type { SupplierSummary } from "../suppliers/model";
 import {
   ChannelBadge,
   EmptyState,
@@ -28,9 +42,13 @@ import { AppIcon, type AppIconName } from "../ui/Icon";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
+import { matchDestinations, searchDestinations } from "./destinations";
 
 type ProductItem = ProductListResponse["items"][number];
 type CustomerItem = CustomerListResponse["items"][number];
+type CollectionItem = CollectionListResponse["collections"][number];
+type BrandItem = VendorListResponse["vendors"][number];
+type CategoryItem = CategoryListResponse["categories"][number];
 
 const GROUP_LIMIT = 5;
 const CUSTOMER_DEBOUNCE_MS = 350;
@@ -42,48 +60,176 @@ export function normalizeSearch(value: string): { text: string; digits: string }
   return { text, digits };
 }
 
-export function matchesOrder(order: OrderListItem, query: string): boolean {
+/** True when any of the texts contains the query, or (4+ digits typed) any phone contains them. */
+export function matchesAny(
+  query: string,
+  texts: readonly (string | null | undefined)[],
+  phones: readonly (string | null | undefined)[] = [],
+): boolean {
   const { text, digits } = normalizeSearch(query);
   if (!text) return false;
-  const number = order.orderNumber.toLowerCase().replace(/^#/, "");
-  if (number.includes(text.replace(/^#/, ""))) return true;
-  if (order.customerName?.toLowerCase().includes(text)) return true;
-  if (digits.length >= 4 && order.customerPhone?.replace(/\D/g, "").includes(digits)) return true;
+  if (texts.some((value) => value?.toLowerCase().includes(text))) return true;
+  if (digits.length >= 4 && phones.some((phone) => phone?.replace(/\D/g, "").includes(digits))) {
+    return true;
+  }
   return false;
 }
 
-export function matchesProduct(product: ProductItem, query: string): boolean {
+export function matchesOrder(order: OrderListItem, query: string): boolean {
   const { text } = normalizeSearch(query);
   if (!text) return false;
-  return (
-    product.name.toLowerCase().includes(text) ||
-    (product.styleCode?.toLowerCase().includes(text) ?? false)
+  const number = order.orderNumber.toLowerCase().replace(/^#/, "");
+  if (number.includes(text.replace(/^#/, ""))) return true;
+  return matchesAny(query, [order.customerName], [order.customerPhone]);
+}
+
+export function matchesProduct(product: ProductItem, query: string): boolean {
+  return matchesAny(query, [product.name, product.styleCode]);
+}
+
+export function matchesSupplier(supplier: SupplierSummary, query: string): boolean {
+  return matchesAny(
+    query,
+    [supplier.name, supplier.referenceCode, supplier.contactPerson, supplier.email],
+    [supplier.phone],
   );
 }
 
+/** One size/colour of a product with its codes; stock summed across every location. */
+export interface VariantCode {
+  variantId: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  barcode: string | null;
+  onHand: number;
+}
+
+/** Inventory has one row per variant per location: fold them into one entry per variant. */
+export function toVariantCodes(items: readonly InventoryItem[]): VariantCode[] {
+  const byVariant = new Map<string, VariantCode>();
+  for (const item of items) {
+    const existing = byVariant.get(item.variantId);
+    if (existing) {
+      existing.onHand += item.onHand;
+      if (!existing.barcode && item.barcode) existing.barcode = item.barcode;
+    } else {
+      byVariant.set(item.variantId, {
+        variantId: item.variantId,
+        productId: item.productId,
+        productName: item.productName,
+        sku: item.sku,
+        barcode: item.barcode ?? null,
+        onHand: item.onHand,
+      });
+    }
+  }
+  return [...byVariant.values()];
+}
+
+/** Codes are compared ignoring spaces and letter case (scanners and people type them differently). */
+function compactCode(value: string): string {
+  return value.replace(/\s+/g, "").toLowerCase();
+}
+
 /**
- * One search box for the whole business: orders (number, customer, phone), products (name, style
- * code) and customers (server search by name or phone). Results are grouped, five per group, and each
- * row opens its record. Read-only: it never changes anything.
+ * How well a variant's SKU or barcode matches: 2 = the whole code (a scanned barcode), 1 = part of
+ * it, 0 = no match. Barcodes need 3+ characters so short words don't flood the list.
  */
-export function GlobalSearchScreen({
+export function codeMatchScore(variant: VariantCode, query: string): 0 | 1 | 2 {
+  const text = compactCode(query);
+  if (!text) return 0;
+  const sku = compactCode(variant.sku);
+  const barcode = variant.barcode ? compactCode(variant.barcode) : "";
+  if (sku === text || (barcode && barcode === text)) return 2;
+  if (sku.includes(text)) return 1;
+  if (barcode && text.length >= 3 && barcode.includes(text)) return 1;
+  return 0;
+}
+
+/** Variants whose SKU or barcode matches, whole-code matches first. */
+export function matchVariantCodes(
+  variants: readonly VariantCode[],
+  query: string,
+  limit = GROUP_LIMIT,
+): VariantCode[] {
+  const scored: { variant: VariantCode; score: number }[] = [];
+  for (const variant of variants) {
+    const score = codeMatchScore(variant, query);
+    if (score > 0) scored.push({ variant, score });
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((entry) => entry.variant);
+}
+
+/** Everything else the box covers, loaded once (cached briefly) and filtered on the phone. */
+interface SearchIndex {
+  variants: VariantCode[];
+  staff: StaffSummary[];
+  suppliers: SupplierSummary[];
+  promotions: PromotionSummary[];
+  collections: CollectionItem[];
+  brands: BrandItem[];
+  categories: CategoryItem[];
+}
+
+/** A list the account cannot read, or one that fails, is simply left out of the results. */
+function safe<T>(read: () => Promise<T[]>): Promise<T[]> {
+  return read().catch(() => []);
+}
+
+function loadSearchIndex(
+  client: TenantCommerceClient,
+  context: MeContextResponse,
+): Promise<SearchIndex> {
+  const canCatalog = context.access.catalog.canRead;
+  const staffAdapter = staffCapabilities(context).canRead ? resolveStaffAdapter(client) : null;
+  const supplierAdapter = context.access.suppliers?.canRead ? resolveSupplierAdapter(client) : null;
+  const canPromotions = promotionCapabilities(context).canRead;
+  const canInventory = context.access.inventory.canRead;
+  return cachedRead(client, "search-index", async () => {
+    const [variants, staff, suppliers, promotions, collections, brands, categories] =
+      await Promise.all([
+        canInventory
+          ? safe(() => loadAllInventory(client).then(toVariantCodes))
+          : Promise.resolve([]),
+        staffAdapter ? safe(() => loadAllStaff(staffAdapter, {})) : Promise.resolve([]),
+        supplierAdapter ? safe(() => loadAllSuppliers(supplierAdapter, {})) : Promise.resolve([]),
+        canPromotions ? safe(() => loadAllPromotions(client)) : Promise.resolve([]),
+        canCatalog
+          ? safe(() => client.listCollections().then((r) => r.collections))
+          : Promise.resolve([]),
+        canCatalog ? safe(() => client.listVendors().then((r) => r.vendors)) : Promise.resolve([]),
+        canCatalog
+          ? safe(() => client.listCategories().then((r) => r.categories))
+          : Promise.resolve([]),
+      ]);
+    return { variants, staff, suppliers, promotions, collections, brands, categories };
+  });
+}
+
+/**
+ * The search results for one query: screens and actions to jump to, orders (number, customer, phone),
+ * products (name, style code), customers (server search by name or phone), staff, suppliers, offers,
+ * collections, brands and categories. Grouped, five per group, and each row opens its page. Read-only:
+ * it never changes anything. Used under the Home search bar and on the full Search screen.
+ */
+export function GlobalSearchResults({
   client,
   context,
-  onOpenOrder,
-  onOpenProduct,
-  onOpenCustomer,
-  onBack,
+  query,
+  onOpen,
 }: {
   client: TenantCommerceClient;
   context: MeContextResponse;
-  onOpenOrder: (orderId: string) => void;
-  onOpenProduct: (productId: string) => void;
-  onOpenCustomer: (customerId: string) => void;
-  onBack: () => void;
+  query: string;
+  /** Opens an app route, e.g. `/orders/123` or `/reports/daily`. */
+  onOpen: (href: string) => void;
 }) {
   const { styles, colors } = useStyles();
   const { t } = useI18n();
-  const [query, setQuery] = useState("");
   const canOrders = context.access.orders.canRead;
   const canCatalog = context.access.catalog.canRead;
 
@@ -103,8 +249,11 @@ export function GlobalSearchScreen({
         : Promise.resolve<ProductItem[]>([]),
     [client, canCatalog],
   );
+  const loadIndex = useCallback(() => loadSearchIndex(client, context), [client, context]);
   const orders = useAsync(loadOrders);
   const products = useAsync(loadProducts);
+  const index = useAsync(loadIndex);
+  const destinations = useMemo(() => searchDestinations(context), [context]);
 
   // Customers are searched on the server, a moment after typing stops.
   const [customerResult, setCustomerResult] = useState<{ term: string; items: CustomerItem[] }>({
@@ -134,6 +283,7 @@ export function GlobalSearchScreen({
     };
   }, [client, query]);
 
+  const pageHits = useMemo(() => matchDestinations(destinations, query), [destinations, query]);
   const orderHits = useMemo(
     () =>
       orders.state.status === "success"
@@ -150,36 +300,56 @@ export function GlobalSearchScreen({
         : [],
     [products.state, query],
   );
+  const indexHits = useMemo(() => {
+    if (index.state.status !== "success") return null;
+    const data = index.state.data;
+    const pick = <T,>(items: T[], test: (item: T) => boolean) =>
+      items.filter(test).slice(0, GROUP_LIMIT);
+    return {
+      variants: matchVariantCodes(data.variants, query),
+      staff: pick(data.staff, (member) => matchesAny(query, [member.displayName])),
+      suppliers: pick(data.suppliers, (supplier) => matchesSupplier(supplier, query)),
+      promotions: pick(data.promotions, (promotion) => matchesAny(query, [promotion.name])),
+      collections: pick(data.collections, (collection) =>
+        matchesAny(query, [collection.name, collection.slug]),
+      ),
+      brands: pick(data.brands, (brand) => matchesAny(query, [brand.name, brand.slug])),
+      categories: pick(data.categories, (category) =>
+        matchesAny(query, [category.name, category.slug]),
+      ),
+    };
+  }, [index.state, query]);
   const customerHits = customerState.status === "done" ? customerState.items : [];
+
   const searching = query.trim().length > 0;
   const loading =
     orders.state.status === "loading" ||
     products.state.status === "loading" ||
+    index.state.status === "loading" ||
     customerState.status === "loading";
-  const nothing =
-    searching && !loading && !orderHits.length && !productHits.length && !customerHits.length;
+  const anyHits =
+    pageHits.length > 0 ||
+    orderHits.length > 0 ||
+    productHits.length > 0 ||
+    customerHits.length > 0 ||
+    (indexHits !== null && Object.values(indexHits).some((group) => group.length > 0));
+  const nothing = searching && !loading && !anyHits;
+
+  if (!searching) {
+    return (
+      <View style={styles.tips}>
+        <Tip icon="compass-outline" label={t("search.tipPages")} color={colors.inkMuted} />
+        <Tip icon="receipt-text-outline" label={t("search.tipOrders")} color={colors.inkMuted} />
+        <Tip icon="tag-outline" label={t("search.tipProducts")} color={colors.inkMuted} />
+        <Tip icon="account-outline" label={t("search.tipCustomers")} color={colors.inkMuted} />
+        <Tip icon="account-group-outline" label={t("search.tipMore")} color={colors.inkMuted} />
+      </View>
+    );
+  }
 
   return (
-    <ScrollScreen>
-      <PageHeader title={t("search.title")} icon="magnify" onBack={onBack} />
-      <SearchField
-        testID="global-search"
-        value={query}
-        onChangeText={setQuery}
-        placeholder={t("search.placeholder")}
-      />
-
-      {!searching ? (
-        <View style={styles.tips}>
-          <Tip icon="receipt-text-outline" label={t("search.tipOrders")} color={colors.inkMuted} />
-          <Tip icon="tag-outline" label={t("search.tipProducts")} color={colors.inkMuted} />
-          <Tip icon="account-outline" label={t("search.tipCustomers")} color={colors.inkMuted} />
-        </View>
-      ) : null}
-
-      {searching && loading && !orderHits.length && !productHits.length ? (
-        <SkeletonRows rows={3} />
-      ) : null}
+    <View style={styles.results} testID="search-results">
+      {loading && !anyHits ? <SkeletonRows rows={3} /> : null}
 
       {nothing ? (
         <EmptyState
@@ -187,6 +357,22 @@ export function GlobalSearchScreen({
           title={t("search.noResults")}
           message={t("search.noResultsBody")}
         />
+      ) : null}
+
+      {pageHits.length > 0 ? (
+        <View style={styles.group} testID="search-pages">
+          <SectionHeading title={t("search.pages")} />
+          {pageHits.map((page) => (
+            <SimpleRow
+              key={page.id}
+              testID={`search-page-${page.id}`}
+              icon={page.icon}
+              title={t(page.labelKey)}
+              detail={page.descriptionKey ? t(page.descriptionKey) : undefined}
+              onPress={() => onOpen(page.href)}
+            />
+          ))}
+        </View>
       ) : null}
 
       {orderHits.length > 0 ? (
@@ -197,7 +383,7 @@ export function GlobalSearchScreen({
               key={order.id}
               testID={`search-order-${order.id}`}
               density="compact"
-              onPress={() => onOpenOrder(order.id)}
+              onPress={() => onOpen(`/orders/${order.id}`)}
             >
               <View style={styles.rowTop}>
                 <Text numberOfLines={1} style={styles.rowTitle}>
@@ -228,7 +414,7 @@ export function GlobalSearchScreen({
               key={product.id}
               testID={`search-product-${product.id}`}
               density="compact"
-              onPress={() => onOpenProduct(product.id)}
+              onPress={() => onOpen(`/products/${product.id}`)}
             >
               <View style={styles.rowTop}>
                 <Text numberOfLines={1} style={styles.rowTitle}>
@@ -248,6 +434,24 @@ export function GlobalSearchScreen({
         </View>
       ) : null}
 
+      {indexHits && indexHits.variants.length > 0 ? (
+        <View style={styles.group} testID="search-codes">
+          <SectionHeading title={t("search.codes")} />
+          {indexHits.variants.map((variant) => (
+            <SimpleRow
+              key={variant.variantId}
+              testID={`search-code-${variant.variantId}`}
+              icon="barcode"
+              title={variant.productName}
+              detail={[variant.sku, variant.barcode, t("search.inStock", { count: variant.onHand })]
+                .filter(Boolean)
+                .join(" · ")}
+              onPress={() => onOpen(`/products/${variant.productId}`)}
+            />
+          ))}
+        </View>
+      ) : null}
+
       {customerHits.length > 0 ? (
         <View style={styles.group} testID="search-customers">
           <SectionHeading title={t("search.customers")} />
@@ -256,7 +460,7 @@ export function GlobalSearchScreen({
               key={customer.id}
               testID={`search-customer-${customer.id}`}
               density="compact"
-              onPress={() => onOpenCustomer(customer.id)}
+              onPress={() => onOpen(`/customers/${customer.id}`)}
             >
               <View style={styles.rowTop}>
                 <Text numberOfLines={1} style={styles.rowTitle}>
@@ -277,7 +481,172 @@ export function GlobalSearchScreen({
           ))}
         </View>
       ) : null}
+
+      {indexHits && indexHits.staff.length > 0 ? (
+        <View style={styles.group} testID="search-staff">
+          <SectionHeading title={t("search.staff")} />
+          {indexHits.staff.map((member) => (
+            <SimpleRow
+              key={member.membershipId}
+              testID={`search-staff-${member.membershipId}`}
+              icon="account-tie-outline"
+              title={member.displayName}
+              detail={member.roleSummaries.map((role) => role.label).join(", ") || undefined}
+              onPress={() => onOpen(`/staff/${member.membershipId}`)}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {indexHits && indexHits.suppliers.length > 0 ? (
+        <View style={styles.group} testID="search-suppliers">
+          <SectionHeading title={t("search.suppliers")} />
+          {indexHits.suppliers.map((supplier) => (
+            <SimpleRow
+              key={supplier.id}
+              testID={`search-supplier-${supplier.id}`}
+              icon="truck-outline"
+              title={supplier.name}
+              detail={
+                [supplier.contactPerson, supplier.phone].filter(Boolean).join(" · ") || undefined
+              }
+              onPress={() => onOpen(`/suppliers/${supplier.id}`)}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {indexHits && indexHits.promotions.length > 0 ? (
+        <View style={styles.group} testID="search-promotions">
+          <SectionHeading title={t("search.promotions")} />
+          {indexHits.promotions.map((promotion) => (
+            <SimpleRow
+              key={promotion.id}
+              testID={`search-promotion-${promotion.id}`}
+              icon="ticket-percent-outline"
+              title={promotion.name}
+              status={promotion.status}
+              onPress={() => onOpen(`/promotions/${promotion.id}`)}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {indexHits && indexHits.collections.length > 0 ? (
+        <View style={styles.group} testID="search-collections">
+          <SectionHeading title={t("search.collections")} />
+          {indexHits.collections.map((collection) => (
+            <SimpleRow
+              key={collection.id}
+              testID={`search-collection-${collection.id}`}
+              icon="shape-outline"
+              title={collection.name}
+              status={collection.status}
+              onPress={() => onOpen(`/collections/${collection.id}`)}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {indexHits && indexHits.brands.length > 0 ? (
+        <View style={styles.group} testID="search-brands">
+          <SectionHeading title={t("search.brands")} />
+          {indexHits.brands.map((brand) => (
+            <SimpleRow
+              key={brand.id}
+              testID={`search-brand-${brand.id}`}
+              icon="label-outline"
+              title={brand.name}
+              status={brand.status}
+              onPress={() => onOpen("/brands")}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {indexHits && indexHits.categories.length > 0 ? (
+        <View style={styles.group} testID="search-categories">
+          <SectionHeading title={t("search.categories")} />
+          {indexHits.categories.map((category) => (
+            <SimpleRow
+              key={category.id}
+              testID={`search-category-${category.id}`}
+              icon="file-tree-outline"
+              title={category.name}
+              status={category.status}
+              onPress={() => onOpen("/categories")}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** The full Search screen: a header, the search box (keyboard open) and the results. */
+export function GlobalSearchScreen({
+  client,
+  context,
+  initialQuery = "",
+  onOpen,
+  onBack,
+}: {
+  client: TenantCommerceClient;
+  context: MeContextResponse;
+  initialQuery?: string;
+  onOpen: (href: string) => void;
+  onBack: () => void;
+}) {
+  const { t } = useI18n();
+  const [query, setQuery] = useState(initialQuery);
+  return (
+    <ScrollScreen>
+      <PageHeader title={t("search.title")} icon="magnify" onBack={onBack} />
+      <SearchField
+        testID="global-search"
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t("search.placeholder")}
+        autoFocus
+      />
+      <GlobalSearchResults client={client} context={context} query={query} onOpen={onOpen} />
     </ScrollScreen>
+  );
+}
+
+function SimpleRow({
+  testID,
+  icon,
+  title,
+  detail,
+  status,
+  onPress,
+}: {
+  testID: string;
+  icon: AppIconName;
+  title: string;
+  detail?: string;
+  status?: string;
+  onPress: () => void;
+}) {
+  const { styles, colors } = useStyles();
+  return (
+    <PressableRow testID={testID} density="compact" onPress={onPress}>
+      <View style={styles.simpleRow}>
+        <AppIcon name={icon} size={20} color={colors.brand} />
+        <View style={styles.simpleCopy}>
+          <Text numberOfLines={1} style={styles.rowTitle}>
+            {title}
+          </Text>
+          {detail ? (
+            <Text numberOfLines={1} style={styles.rowDetail}>
+              {detail}
+            </Text>
+          ) : null}
+        </View>
+        {status ? <StatusBadge status={status} /> : null}
+      </View>
+    </PressableRow>
   );
 }
 
@@ -293,6 +662,7 @@ function Tip({ icon, label, color }: { icon: AppIconName; label: string; color: 
 
 const useStyles = createThemedStyles((colors) => {
   const styles = StyleSheet.create({
+    results: { gap: spacing.lg },
     tips: {
       gap: spacing.sm,
       padding: spacing.lg,
@@ -318,6 +688,8 @@ const useStyles = createThemedStyles((colors) => {
     rowAmount: { color: colors.ink, ...typography.label, fontWeight: "800" },
     rowMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
     rowDetail: { flexShrink: 1, color: colors.inkMuted, ...typography.caption },
+    simpleRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+    simpleCopy: { flex: 1, minWidth: 0, gap: 2 },
   });
   return { colors, styles };
 });

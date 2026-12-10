@@ -142,7 +142,9 @@ function SupplierPurchases(props: SupplierLedgerProps) {
       icon="cart-outline"
     >
       {props.canManage ? <RecordPurchaseForm {...props} onRecorded={reload} /> : null}
-      {state.status === "loading" ? <LoadingBlock label={t("supLedger.purchasesLoading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("supLedger.purchasesLoading")} />
+      ) : null}
       {state.status === "error" ? <LedgerError error={state.error} onRetry={reload} /> : null}
       {state.status === "success" ? (
         state.data.length === 0 ? (
@@ -210,7 +212,8 @@ function PurchaseItems({
   const { t } = useI18n();
   const load = useCallback(() => adapter.supplierPurchaseItems(purchaseId), [adapter, purchaseId]);
   const { state, reload } = useAsync<SupplierPurchaseItem[]>(load);
-  if (state.status === "loading") return <LoadingBlock label={t("supLedger.itemsLoading")} />;
+  if (state.status === "loading")
+    return <LoadingBlock variant="rows" label={t("supLedger.itemsLoading")} />;
   if (state.status === "error") return <LedgerError error={state.error} onRetry={reload} />;
   return (
     <View style={{ gap: 4 }}>
@@ -321,7 +324,7 @@ function RecordPurchaseForm({
         />
       )}
       {variants.state.status === "loading" ? (
-        <LoadingBlock label={t("supLedger.itemsLoading")} />
+        <LoadingBlock variant="rows" label={t("supLedger.itemsLoading")} />
       ) : null}
       {variantOptions.length === 0 && variants.state.status === "success" ? (
         <Notice tone="warning" message={t("supLedger.noVariants")} />
@@ -432,7 +435,9 @@ function SupplierPayments(props: SupplierLedgerProps) {
       icon="cash-multiple"
     >
       {props.canManage ? <RecordPaymentForm {...props} onRecorded={reload} /> : null}
-      {state.status === "loading" ? <LoadingBlock label={t("supLedger.paymentsLoading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("supLedger.paymentsLoading")} />
+      ) : null}
       {state.status === "error" ? <LedgerError error={state.error} onRetry={reload} /> : null}
       {state.status === "success" ? (
         state.data.length === 0 ? (
@@ -560,7 +565,9 @@ function SupplierReminders(props: SupplierLedgerProps) {
       icon="bell-outline"
     >
       {props.canManage ? <AddReminderForm {...props} onAdded={reload} /> : null}
-      {state.status === "loading" ? <LoadingBlock label={t("supLedger.remindersLoading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("supLedger.remindersLoading")} />
+      ) : null}
       {state.status === "error" ? <LedgerError error={state.error} onRetry={reload} /> : null}
       {state.status === "success" ? (
         state.data.length === 0 ? (

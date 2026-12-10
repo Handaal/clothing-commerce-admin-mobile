@@ -112,7 +112,7 @@ export function StorefrontContentScreen({
     return (
       <ScrollScreen>
         {header}
-        <LoadingBlock label={t("sfContent.loading")} />
+        <LoadingBlock variant="detail" label={t("sfContent.loading")} />
       </ScrollScreen>
     );
   }

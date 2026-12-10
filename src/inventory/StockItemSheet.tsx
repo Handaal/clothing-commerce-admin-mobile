@@ -6,7 +6,7 @@ import type {
   TransferInventoryResponse,
 } from "@shifted/clothing-commerce-sdk";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { classifyCommerceError } from "../commerce/errors";
@@ -42,6 +42,9 @@ import {
 import type { InventoryItem, ProductStatus } from "./load";
 import { validateCountedQuantity, validatePositiveQuantity } from "./operations";
 import { describeInventoryWriteError } from "./write-errors";
+import { BottomSheet } from "../ui/BottomSheet";
+import { PressableScale } from "../ui/PressableScale";
+import { useUndoToast } from "../ui/undo";
 
 /** A location the caller may act on, exactly as `/me/context` returns it. */
 export type InventoryLocationRef = MeContextResponse["access"]["inventory"]["locations"][number];
@@ -118,124 +121,122 @@ export function StockItemSheet(props: StockItemSheetProps) {
   };
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.overlay} onPress={close} accessibilityLabel={t("common.cancel")}>
-        <Pressable
-          testID="stock-sheet"
-          onPress={() => undefined}
-          style={[styles.sheet, { direction: dir, paddingBottom: spacing.xl + insets.bottom }]}
-        >
-          <View style={styles.grabber} />
-          <View style={styles.header}>
-            {action ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("common.back")}
-                testID="stock-sheet-back"
-                onPress={() => setAction(null)}
-                style={styles.headerButton}
-              >
-                <AppIcon
-                  name={directionalIcon("arrow-left", dir === "rtl")}
-                  size={20}
-                  color={colors.brand}
-                />
-              </Pressable>
-            ) : null}
-            <View style={styles.headerCopy}>
-              <Text numberOfLines={2} style={styles.title}>
-                {item.productName}
-              </Text>
-              <Text numberOfLines={1} style={styles.meta}>
-                {item.sku} · {props.locationName(item.inventoryLocationId)}
-              </Text>
-            </View>
-            <View style={styles.onHand}>
-              <Text style={styles.onHandValue}>{item.onHand}</Text>
-              <Text style={styles.onHandLabel}>{t("stock.inStock")}</Text>
-            </View>
-          </View>
-
-          <ScrollView
-            // On Android a ScrollView inside a content-sized sheet does not grow to its content and
-            // clips it; size it by its content (up to the sheet's max height) instead.
-            style={styles.scroll}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.body}
+    <BottomSheet
+      visible
+      onClose={close}
+      overlayStyle={styles.overlay}
+      overlayLabel={t("common.cancel")}
+      testID="stock-sheet"
+      sheetStyle={[styles.sheet, { direction: dir, paddingBottom: spacing.xl + insets.bottom }]}
+    >
+      <View style={styles.header}>
+        {action ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("common.back")}
+            testID="stock-sheet-back"
+            onPress={() => setAction(null)}
+            style={styles.headerButton}
           >
-            {action === null ? (
-              <View style={styles.menu}>
-                {can.edit ? (
-                  <MenuItem
-                    icon="pencil-outline"
-                    label={t("stock.actionEdit")}
-                    detail={t("stock.actionEditDetail")}
-                    testID="stock-action-edit"
-                    onPress={() => setAction("edit")}
-                  />
-                ) : null}
-                {can.restock ? (
-                  <MenuItem
-                    icon="package-down"
-                    label={t("stock.actionRestock")}
-                    detail={t("stock.actionRestockDetail")}
-                    testID="stock-action-restock"
-                    onPress={() => setAction("restock")}
-                  />
-                ) : null}
-                {can.count ? (
-                  <MenuItem
-                    icon="clipboard-check-outline"
-                    label={t("stock.actionCount")}
-                    detail={t("stock.actionCountDetail")}
-                    testID="stock-action-count"
-                    onPress={() => setAction("count")}
-                  />
-                ) : null}
-                {can.transfer ? (
-                  <MenuItem
-                    icon="swap-horizontal"
-                    label={t("stock.actionTransfer")}
-                    detail={t("stock.actionTransferDetail")}
-                    testID="stock-action-transfer"
-                    onPress={() => setAction("transfer")}
-                  />
-                ) : null}
-                {can.status ? (
-                  <MenuItem
-                    icon={archived ? "restore" : "archive-outline"}
-                    label={archived ? t("stock.actionReactivate") : t("stock.actionArchive")}
-                    detail={
-                      archived ? t("stock.actionReactivateDetail") : t("stock.actionArchiveDetail")
-                    }
-                    testID={archived ? "stock-action-reactivate" : "stock-action-archive"}
-                    danger={!archived}
-                    onPress={() => setAction("status")}
-                  />
-                ) : null}
-                {!can.edit && !can.restock && !can.count && !can.transfer && !can.status ? (
-                  <Notice message={t("stock.noActions")} />
-                ) : null}
-              </View>
-            ) : null}
-            {action === "restock" ? <RestockForm {...props} item={item} onDone={close} /> : null}
-            {action === "count" ? <CountForm {...props} item={item} onDone={close} /> : null}
-            {action === "transfer" ? (
-              <TransferForm
-                {...props}
-                item={item}
-                destinations={transferTargets.map((l) => ({ value: l.id, label: l.name }))}
-                onDone={close}
+            <AppIcon
+              name={directionalIcon("arrow-left", dir === "rtl")}
+              size={20}
+              color={colors.brand}
+            />
+          </Pressable>
+        ) : null}
+        <View style={styles.headerCopy}>
+          <Text numberOfLines={2} style={styles.title}>
+            {item.productName}
+          </Text>
+          <Text numberOfLines={1} style={styles.meta}>
+            {item.sku} · {props.locationName(item.inventoryLocationId)}
+          </Text>
+        </View>
+        <View style={styles.onHand}>
+          <Text style={styles.onHandValue}>{item.onHand}</Text>
+          <Text style={styles.onHandLabel}>{t("stock.inStock")}</Text>
+        </View>
+      </View>
+
+      <ScrollView
+        // On Android a ScrollView inside a content-sized sheet does not grow to its content and
+        // clips it; size it by its content (up to the sheet's max height) instead.
+        style={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.body}
+      >
+        {action === null ? (
+          <View style={styles.menu}>
+            {can.edit ? (
+              <MenuItem
+                icon="pencil-outline"
+                label={t("stock.actionEdit")}
+                detail={t("stock.actionEditDetail")}
+                testID="stock-action-edit"
+                onPress={() => setAction("edit")}
               />
             ) : null}
-            {action === "edit" ? <EditDetailsForm {...props} item={item} onDone={close} /> : null}
-            {action === "status" ? (
-              <ProductStatusForm {...props} item={item} archived={archived} onDone={close} />
+            {can.restock ? (
+              <MenuItem
+                icon="package-down"
+                label={t("stock.actionRestock")}
+                detail={t("stock.actionRestockDetail")}
+                testID="stock-action-restock"
+                onPress={() => setAction("restock")}
+              />
             ) : null}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
+            {can.count ? (
+              <MenuItem
+                icon="clipboard-check-outline"
+                label={t("stock.actionCount")}
+                detail={t("stock.actionCountDetail")}
+                testID="stock-action-count"
+                onPress={() => setAction("count")}
+              />
+            ) : null}
+            {can.transfer ? (
+              <MenuItem
+                icon="swap-horizontal"
+                label={t("stock.actionTransfer")}
+                detail={t("stock.actionTransferDetail")}
+                testID="stock-action-transfer"
+                onPress={() => setAction("transfer")}
+              />
+            ) : null}
+            {can.status ? (
+              <MenuItem
+                icon={archived ? "restore" : "archive-outline"}
+                label={archived ? t("stock.actionReactivate") : t("stock.actionArchive")}
+                detail={
+                  archived ? t("stock.actionReactivateDetail") : t("stock.actionArchiveDetail")
+                }
+                testID={archived ? "stock-action-reactivate" : "stock-action-archive"}
+                danger={!archived}
+                onPress={() => setAction("status")}
+              />
+            ) : null}
+            {!can.edit && !can.restock && !can.count && !can.transfer && !can.status ? (
+              <Notice message={t("stock.noActions")} />
+            ) : null}
+          </View>
+        ) : null}
+        {action === "restock" ? <RestockForm {...props} item={item} onDone={close} /> : null}
+        {action === "count" ? <CountForm {...props} item={item} onDone={close} /> : null}
+        {action === "transfer" ? (
+          <TransferForm
+            {...props}
+            item={item}
+            destinations={transferTargets.map((l) => ({ value: l.id, label: l.name }))}
+            onDone={close}
+          />
+        ) : null}
+        {action === "edit" ? <EditDetailsForm {...props} item={item} onDone={close} /> : null}
+        {action === "status" ? (
+          <ProductStatusForm {...props} item={item} archived={archived} onDone={close} />
+        ) : null}
+      </ScrollView>
+    </BottomSheet>
   );
 }
 
@@ -257,7 +258,7 @@ function MenuItem({
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
@@ -273,7 +274,7 @@ function MenuItem({
         </Text>
       </View>
       <AppIcon name={directionalIcon("chevron-right", isRTL)} size={20} color={colors.inkSubtle} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -781,6 +782,7 @@ function EditDetailsForm(props: FormProps) {
 function ProductStatusForm(props: FormProps & { archived: boolean }) {
   const { t } = useI18n();
   const { item, client, archived } = props;
+  const undoToast = useUndoToast();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<{ heading: string; message: string } | null>(null);
 
@@ -795,6 +797,19 @@ function ProductStatusForm(props: FormProps & { archived: boolean }) {
       });
       props.onChanged();
       props.onDone();
+      const before = props.productStatus;
+      if (!archived && before && before !== "archived") {
+        undoToast(
+          t("pm.archivedToast"),
+          () =>
+            client.setProductStatus({
+              idempotencyKey: secureIdempotencyKey(),
+              productId: item.productId,
+              status: before,
+            }),
+          props.onChanged,
+        );
+      }
     } catch (err) {
       const described = describeCatalogWriteError(classifyCommerceError(err));
       setError({ heading: described.heading, message: described.message });
@@ -854,14 +869,6 @@ const useStyles = createThemedStyles((colors) => {
       borderTopRightRadius: radius.xl,
       backgroundColor: colors.surface,
       ...shadows.raised,
-    },
-    grabber: {
-      alignSelf: "center",
-      width: 40,
-      height: 4,
-      borderRadius: radius.pill,
-      backgroundColor: colors.borderStrong,
-      marginBottom: spacing.md,
     },
     header: {
       flexDirection: "row",

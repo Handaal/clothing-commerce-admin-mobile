@@ -39,6 +39,7 @@ import { spacing, typography } from "../ui/theme";
 import { useAsync } from "../ui/useAsync";
 import { useMutation } from "../ui/useMutation";
 import { createThemedStyles } from "../ui/useTheme";
+import { useUndoToast } from "../ui/undo";
 
 type Vendor = VendorListResponse["vendors"][number];
 
@@ -109,7 +110,9 @@ function BrandsContent({
       </Surface>
 
       <SectionHeading title={t("brand.listTitle")} />
-      {state.status === "loading" ? <LoadingBlock label={t("brand.loading")} /> : null}
+      {state.status === "loading" ? (
+        <LoadingBlock variant="rows" label={t("brand.loading")} />
+      ) : null}
       {state.status === "error" ? (
         <Notice
           tone="danger"
@@ -292,7 +295,16 @@ function ArchiveToggle({
       setVendorStatus(client, { vendorId: vendor.id, status }, key),
     generateKey,
   );
-  useOnSuccess(mutation.state, () => onSaved());
+  const undoToast = useUndoToast();
+  useOnSuccess(mutation.state, (saved) => {
+    onSaved();
+    if (saved.status === "archived")
+      undoToast(
+        t("brand.archivedToast"),
+        () => setVendorStatus(client, { vendorId: vendor.id, status: "active" }, generateKey()),
+        onSaved,
+      );
+  });
   return (
     <View style={{ gap: spacing.sm }}>
       <Body>{archived ? t("brand.restoreHelp") : t("brand.archiveHelp")}</Body>

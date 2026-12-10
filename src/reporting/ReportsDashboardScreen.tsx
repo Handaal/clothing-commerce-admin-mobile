@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useI18n, type MessageKey } from "../i18n";
 import { formatDateTime } from "../i18n/format-date";
@@ -11,6 +11,7 @@ import { ChangeChip, KpiGrid, KpiTile } from "../ui/insight";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
+import { PressableScale } from "../ui/PressableScale";
 import type { ReportingAdapter } from "./adapter";
 import { DEFAULT_REPORT_RANGE, previousReportRange } from "./date-range";
 import { InsightsOverview } from "./InsightsOverview";
@@ -255,7 +256,7 @@ function ReportTile({
 }) {
   const { styles, colors } = useStyles();
   return (
-    <Pressable
+    <PressableScale
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
@@ -268,7 +269,7 @@ function ReportTile({
       <Text numberOfLines={2} style={styles.reportLabel}>
         {label}
       </Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 

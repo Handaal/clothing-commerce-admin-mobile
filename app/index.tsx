@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useState } from "react";
 import { ThemedStatusBar } from "../src/ui/ThemedStatusBar";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -14,6 +14,7 @@ import { resolveReportingAdapter } from "../src/reporting/adapter";
 import { promotionCapabilities } from "../src/promotions/capabilities";
 import { reportingCapabilities } from "../src/reporting/capabilities";
 import { useSession } from "../src/session/SessionProvider";
+import { GlobalSearchResults } from "../src/search/GlobalSearchScreen";
 import { resolveSupplierAdapter } from "../src/suppliers/adapter";
 import { tenantDisplayName } from "../src/tenant/presentation";
 import {
@@ -24,6 +25,7 @@ import {
   PrimaryButton,
   Screen,
   ScrollScreen,
+  SearchField,
   SectionHeading,
   TextButton,
   Title,
@@ -47,7 +49,7 @@ export default function HomeScreen() {
     case "initializing":
       return (
         <Frame>
-          <LoadingBlock label={t("home.starting")} />
+          <LoadingBlock variant="page" label={t("home.starting")} />
         </Frame>
       );
     case "signed-out":
@@ -55,7 +57,7 @@ export default function HomeScreen() {
     case "bootstrapping":
       return (
         <Frame>
-          <LoadingBlock label={t("home.loadingBusinesses")} />
+          <LoadingBlock variant="page" label={t("home.loadingBusinesses")} />
         </Frame>
       );
     case "no-access":
@@ -65,7 +67,7 @@ export default function HomeScreen() {
     case "loading-context":
       return (
         <Frame>
-          <LoadingBlock label={t("home.loadingContext")} />
+          <LoadingBlock variant="page" label={t("home.loadingContext")} />
         </Frame>
       );
     case "ready":
@@ -132,6 +134,9 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
   const reportingAdapter = reportAccess.canRead ? resolveReportingAdapter(client) : null;
   const supplierAdapter = context.access.suppliers?.canRead ? resolveSupplierAdapter(client) : null;
   const [refreshKey, setRefreshKey] = useState(0);
+  // The Home search box searches everything in place: while it has text, results replace the dashboard.
+  const [query, setQuery] = useState("");
+  const searching = query.trim().length > 0;
   const refresh = () => {
     invalidateHomeSignals(client);
     if (reportingAdapter) invalidateHomeSignals(reportingAdapter);
@@ -174,65 +179,83 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
       <ThemedStatusBar />
       <DashboardHero tenantName={tenantDisplayName(context.tenant.name)} />
 
-      <SearchLauncher onPress={() => router.push("/search")} />
-
-      <OnboardingCard />
-
-      {/* 1. Today: four numbers and the jobs waiting on the owner. Every tile opens its list. */}
-      <HomeToday
-        client={client}
-        context={context}
-        adapter={reportingAdapter}
-        refreshKey={refreshKey}
-        onOpenSalesToday={() => router.push("/orders?view=today")}
-        onOpenOrdersToShip={() => router.push("/orders?view=to-ship")}
-        onOpenLowStock={() => router.push("/inventory?view=low")}
-        onOpenCustomersOwing={() => router.push("/customers?view=owing")}
-        onOpenCustomersOverdue={() => router.push("/customers?view=overdue")}
-        onOpenReturnRequests={() => router.push("/storefront-returns")}
-        onOpenSyncConflicts={() => router.push("/sync-conflicts")}
+      <SearchField
+        testID="home-search"
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t("search.open")}
       />
 
-      {/* 2. The 7-day picture */}
-      {reportingAdapter ? (
-        <OwnerOverview
-          key={`overview-${refreshKey}`}
-          adapter={reportingAdapter}
-          onOpenReports={() => router.push("/reports")}
-          // Needs attention is worked out over the last 7 days, so its rows open that same period.
-          onOpenProductsReport={() => router.push("/reports/products?range=7-days&view=no-sales")}
-          onOpenReturnsReport={() => router.push("/reports/returns?range=7-days")}
+      {searching ? (
+        <GlobalSearchResults
+          client={client}
+          context={context}
+          query={query}
+          onOpen={(href) => router.push(href as Href)}
         />
-      ) : null}
-
-      {/* 3. Needs attention: the actual orders, items and balances behind the tiles */}
-      <HomeOperationalFocus
-        key={`focus-${refreshKey}`}
-        client={client}
-        canReadOrders={context.access.orders.canRead}
-        canReadInventory={context.access.inventory.canRead}
-        canReadCatalog={context.access.catalog.canRead}
-        supplierAdapter={supplierAdapter}
-        onOpenOrder={(orderId) => router.push(`/orders/${orderId}`)}
-        onOpenOrders={() => router.push("/orders?view=to-ship")}
-        onOpenInventory={() => router.push("/inventory?view=low")}
-        onOpenSupplier={(supplierId) => router.push(`/suppliers/${supplierId}`)}
-        onOpenSuppliers={() => router.push("/suppliers")}
-        onOpenCustomer={(customerId) => router.push(`/customers/${customerId}`)}
-        onOpenCustomers={() => router.push("/customers?view=owing")}
-      />
-
-      {/* 3. Quick actions. Everything else lives in the bottom tabs and the More screen. */}
-      {quickActions.length > 0 ? (
+      ) : (
         <>
-          <SectionHeading title={t("home.quickActions")} />
-          <View style={dashboardStyles.quickActions}>
-            {quickActions.map((action, index) => (
-              <QuickActionCard key={action.id} action={action} riseIndex={index + 1} />
-            ))}
-          </View>
+          <OnboardingCard />
+
+          {/* 1. Today: four numbers and the jobs waiting on the owner. Every tile opens its list. */}
+          <HomeToday
+            client={client}
+            context={context}
+            adapter={reportingAdapter}
+            refreshKey={refreshKey}
+            onOpenSalesToday={() => router.push("/orders?view=today")}
+            onOpenOrdersToShip={() => router.push("/orders?view=to-ship")}
+            onOpenLowStock={() => router.push("/inventory?view=low")}
+            onOpenCustomersOwing={() => router.push("/customers?view=owing")}
+            onOpenCustomersOverdue={() => router.push("/customers?view=overdue")}
+            onOpenReturnRequests={() => router.push("/storefront-returns")}
+            onOpenSyncConflicts={() => router.push("/sync-conflicts")}
+          />
+
+          {/* 2. The 7-day picture */}
+          {reportingAdapter ? (
+            <OwnerOverview
+              key={`overview-${refreshKey}`}
+              adapter={reportingAdapter}
+              onOpenReports={() => router.push("/reports")}
+              // Needs attention is worked out over the last 7 days, so its rows open that same period.
+              onOpenProductsReport={() =>
+                router.push("/reports/products?range=7-days&view=no-sales")
+              }
+              onOpenReturnsReport={() => router.push("/reports/returns?range=7-days")}
+            />
+          ) : null}
+
+          {/* 3. Needs attention: the actual orders, items and balances behind the tiles */}
+          <HomeOperationalFocus
+            key={`focus-${refreshKey}`}
+            client={client}
+            canReadOrders={context.access.orders.canRead}
+            canReadInventory={context.access.inventory.canRead}
+            canReadCatalog={context.access.catalog.canRead}
+            supplierAdapter={supplierAdapter}
+            onOpenOrder={(orderId) => router.push(`/orders/${orderId}`)}
+            onOpenOrders={() => router.push("/orders?view=to-ship")}
+            onOpenInventory={() => router.push("/inventory?view=low")}
+            onOpenSupplier={(supplierId) => router.push(`/suppliers/${supplierId}`)}
+            onOpenSuppliers={() => router.push("/suppliers")}
+            onOpenCustomer={(customerId) => router.push(`/customers/${customerId}`)}
+            onOpenCustomers={() => router.push("/customers?view=owing")}
+          />
+
+          {/* 3. Quick actions. Everything else lives in the bottom tabs and the More screen. */}
+          {quickActions.length > 0 ? (
+            <>
+              <SectionHeading title={t("home.quickActions")} />
+              <View style={dashboardStyles.quickActions}>
+                {quickActions.map((action, index) => (
+                  <QuickActionCard key={action.id} action={action} riseIndex={index + 1} />
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
     </ScrollScreen>
   );
 }
@@ -266,26 +289,6 @@ function QuickActionCard({ action, riseIndex }: { action: QuickAction; riseIndex
         </Text>
       </View>
       <AppIcon name={directionalIcon("chevron-right", isRTL)} size={20} color={colors.inkSubtle} />
-    </Pressable>
-  );
-}
-
-/** Looks like a search box; opens the full search screen (orders, products, customers). */
-function SearchLauncher({ onPress }: { onPress: () => void }) {
-  const { dashboardStyles, colors } = useStyles();
-  const { t } = useI18n();
-  return (
-    <Pressable
-      testID="home-search"
-      accessibilityRole="search"
-      accessibilityLabel={t("search.open")}
-      onPress={onPress}
-      style={({ pressed }) => [dashboardStyles.searchLauncher, pressed && dashboardStyles.pressed]}
-    >
-      <AppIcon name="magnify" size={20} color={colors.inkSubtle} />
-      <Text numberOfLines={1} style={dashboardStyles.searchLauncherText}>
-        {t("search.open")}
-      </Text>
     </Pressable>
   );
 }
@@ -394,24 +397,6 @@ function ErrorScreen({
 const useStyles = createThemedStyles((colors) => {
   const dashboardStyles = StyleSheet.create({
     quickActions: { gap: spacing.sm },
-    searchLauncher: {
-      minHeight: 50,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.md,
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: radius.md,
-      backgroundColor: colors.surfaceRaised,
-    },
-    searchLauncherText: {
-      flex: 1,
-      minWidth: 0,
-      color: colors.inkSubtle,
-      ...typography.body,
-      fontWeight: "500",
-    },
     quickAction: {
       minHeight: 56,
       flexDirection: "row",

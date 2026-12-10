@@ -1,17 +1,20 @@
 import type { MeContextResponse, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { directionalIcon, useI18n } from "../i18n";
 import { formatMoneyMinor } from "../products/display";
 import type { ReportingAdapter } from "../reporting/adapter";
 import { previousReportRange } from "../reporting/date-range";
-import { SectionHeading, SkeletonBar, webLift } from "../ui/components";
+import { SectionHeading, webLift } from "../ui/components";
+import { ZeeLoader } from "../ui/ZeeLoader";
 import { AppIcon, type AppIconName } from "../ui/Icon";
 import { ChangeChip, KpiGrid, KpiTile } from "../ui/insight";
 import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { useAsync, type AsyncState } from "../ui/useAsync";
+import { PressableScale } from "../ui/PressableScale";
+import { useRowMotion } from "../ui/animated";
 import {
   cachedRead,
   homeSignalAccess,
@@ -259,9 +262,7 @@ function TileState<T>({ state, children }: { state: AsyncState<T>; children: Rea
   if (state.status === "loading") {
     return (
       <View style={styles.tileSkeleton}>
-        <SkeletonBar width={32} height={32} />
-        <SkeletonBar width="70%" height={22} />
-        <SkeletonBar width="50%" height={11} />
+        <ZeeLoader size={30} />
       </View>
     );
   }
@@ -281,8 +282,10 @@ function AlertRow({
 }) {
   const { styles, colors } = useStyles();
   const { isRTL } = useI18n();
+  const motion = useRowMotion();
   return (
-    <Pressable
+    <PressableScale
+      {...motion}
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
@@ -294,7 +297,7 @@ function AlertRow({
         {label}
       </Text>
       <AppIcon name={directionalIcon("chevron-right", isRTL)} size={18} color={colors.warning} />
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -307,6 +310,8 @@ const useStyles = createThemedStyles((colors) => {
       maxWidth: "48.5%",
       minWidth: 136,
       minHeight: 112,
+      alignItems: "center",
+      justifyContent: "center",
       gap: spacing.sm,
       padding: spacing.md,
       borderWidth: 1,

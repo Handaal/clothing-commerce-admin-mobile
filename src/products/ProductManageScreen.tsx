@@ -1,6 +1,7 @@
 import type { ProductDetailResponse, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import {
   catalogObservations,
@@ -71,6 +72,8 @@ import { useAsync } from "../ui/useAsync";
 import { useToast } from "../ui/Toast";
 import { useMutation } from "../ui/useMutation";
 import { StepProgress, type Step } from "../ui/StepProgress";
+import { useUndoToast } from "../ui/undo";
+import { growIn } from "../ui/motion";
 import { CatalogWriteError, useOnSuccess } from "./catalog-write-ui";
 import {
   OptionRowsField,
@@ -123,7 +126,7 @@ export function ProductManageScreen(props: ProductManageScreenProps) {
           icon="tshirt-crew-outline"
           onBack={onBack}
         />
-        <LoadingBlock label={t("pm.loading")} />
+        <LoadingBlock variant="detail" label={t("pm.loading")} />
       </ScrollScreen>
     );
   }
@@ -264,9 +267,9 @@ function ProductManage({
       />
       <Surface tone="brand" style={productStyles.summaryCard}>
         <View style={productStyles.summaryTop}>
-          <View style={productStyles.summaryIcon}>
+          <Animated.View entering={growIn()} style={productStyles.summaryIcon}>
             <AppIcon name="tshirt-crew-outline" size={30} color={colors.onBrand} />
-          </View>
+          </Animated.View>
           <View style={productStyles.summaryCopy}>
             {/* The name is already the page title; this card carries status at a glance. */}
             <View style={productStyles.badges}>
@@ -1158,11 +1161,14 @@ function MediaSection({
                 style={productStyles.mediaCard}
               >
                 {media.previewUri ? (
-                  <Image
-                    source={{ uri: media.previewUri }}
-                    style={productStyles.mediaThumbnail}
-                    accessibilityLabel={media.altText ?? t("pm.productImageAlt")}
-                  />
+                  // Photos grow in one after another as the page arrives.
+                  <Animated.View entering={growIn(80 + Math.min(index, 6) * 50)}>
+                    <Image
+                      source={{ uri: media.previewUri }}
+                      style={productStyles.mediaThumbnail}
+                      accessibilityLabel={media.altText ?? t("pm.productImageAlt")}
+                    />
+                  </Animated.View>
                 ) : null}
                 <View style={productStyles.mediaMeta}>
                   {media.isPrimary ? <Badge label={t("pm.primary")} /> : null}
@@ -1259,11 +1265,13 @@ function MediaSection({
       {picked ? (
         <>
           {picked.previewUri ? (
-            <Image
-              source={{ uri: picked.previewUri }}
-              style={productStyles.mediaPreview}
-              accessibilityLabel={t("pm.selectedPreview")}
-            />
+            <Animated.View entering={growIn()}>
+              <Image
+                source={{ uri: picked.previewUri }}
+                style={productStyles.mediaPreview}
+                accessibilityLabel={t("pm.selectedPreview")}
+              />
+            </Animated.View>
           ) : null}
           <Body testID="media-picked">
             {t("pm.selected", { name: picked.fileName ?? picked.contentType })}
@@ -1365,7 +1373,10 @@ function LifecycleSection({
 }) {
   const { productStyles } = useStyles();
   const { t } = useI18n();
+  const undoToast = useUndoToast();
   const [archiveReason, setArchiveReason] = useState("");
+  // The status a product had before it was archived, so the toast's Undo can put it back.
+  const [archivedFrom, setArchivedFrom] = useState<ProductStatus | null>(null);
   const mutation = useMutation(
     (args: { productId: string; status: ProductStatus; archiveReason?: string }, key) =>
       setProductStatus(client, args, key),
@@ -1377,6 +1388,16 @@ function LifecycleSection({
       storefrontStatus: data.storefrontStatus,
     });
     reload();
+    if (data.status === "archived" && archivedFrom) {
+      const restoreTo = archivedFrom;
+      setArchivedFrom(null);
+      // Archiving is reversible, so offer a one-tap undo (a normal, server-checked status change).
+      undoToast(
+        t("pm.archivedToast"),
+        () => setProductStatus(client, { productId, status: restoreTo }, generateKey()),
+        reload,
+      );
+    }
   });
 
   const targets = nextStatuses(status);
@@ -1418,13 +1439,14 @@ function LifecycleSection({
             confirmLabel={t("pm.confirmArchive")}
             testID="lifecycle-archive"
             disabled={busy}
-            onConfirm={() =>
+            onConfirm={() => {
+              setArchivedFrom(status);
               mutation.submit({
                 productId,
                 status: "archived",
                 ...(archiveReason.trim() ? { archiveReason: archiveReason.trim() } : {}),
-              })
-            }
+              });
+            }}
           />
         </>
       ) : null}
