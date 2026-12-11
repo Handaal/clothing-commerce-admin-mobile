@@ -35,6 +35,12 @@
     "web": {
       "bundler": "metro",
       "output": "static"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "89401c77-ff38-4246-b20a-1e88c55b81e7"
+      }
+    },
+    "owner": "handaal"
   }
 }
