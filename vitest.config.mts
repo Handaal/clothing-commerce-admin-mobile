@@ -23,6 +23,19 @@ export default defineConfig({
           new URL("./src/test-support/ReactNativeSvg.tsx", import.meta.url),
         ),
       },
+      // Expo native modules (camera, image, biometrics, notifications, network, long lists) cannot
+      // load under jsdom; each gets a small stand-in with the shapes the app uses.
+      ...[
+        ["expo-camera", "ExpoCamera.tsx"],
+        ["@shopify/flash-list", "FlashList.tsx"],
+        ["@react-native-community/netinfo", "NetInfo.ts"],
+        ["expo-local-authentication", "LocalAuthentication.ts"],
+        ["expo-image", "ExpoImage.tsx"],
+        ["expo-secure-store", "SecureStore.ts"],
+      ].map(([name, file]) => ({
+        find: new RegExp(`^${name.replace("/", "\\/")}$`),
+        replacement: fileURLToPath(new URL(`./src/test-support/${file}`, import.meta.url)),
+      })),
       {
         find: /^react-native-safe-area-context$/,
         replacement: fileURLToPath(

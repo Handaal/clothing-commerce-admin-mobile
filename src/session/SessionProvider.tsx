@@ -27,6 +27,7 @@ import { bootstrapTenants, loadTenantContext, persistTenantSelection } from "../
 import { createSecureTenantStorage } from "../tenant/secure-storage";
 import type { TenantStorage } from "../tenant/storage";
 import { initialSessionState, sessionReducer, type SessionState } from "./reducer";
+import { runSignOutTasks } from "./sign-out-tasks";
 
 export interface SessionContextValue {
   state: SessionState;
@@ -250,6 +251,7 @@ export function SessionProvider({
   );
 
   const signOut = useCallback(async () => {
+    await runSignOutTasks();
     try {
       await ensureClient().logout();
     } catch {

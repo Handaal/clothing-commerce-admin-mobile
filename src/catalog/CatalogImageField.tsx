@@ -4,7 +4,7 @@ import type {
   TenantCommerceClient,
 } from "@shifted/clothing-commerce-sdk";
 import { useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { classifyCommerceError } from "../commerce/errors";
 import { getPublicMediaBaseUrl } from "../config/env";
@@ -19,6 +19,7 @@ import {
   type ImagePicker,
 } from "./media";
 import { deviceImagePicker } from "./device-image-picker";
+import { Photo } from "../ui/Photo";
 
 export type CatalogImageClient = Pick<TenantCommerceClient, "createCatalogImageIntent">;
 
@@ -103,12 +104,7 @@ export function CatalogImageField({
       <Text style={styles.hint}>{hint}</Text>
       <View style={styles.frame}>
         {uri ? (
-          <Image
-            source={{ uri }}
-            style={styles.fill}
-            resizeMode="cover"
-            accessibilityLabel={label}
-          />
+          <Photo uri={uri} style={styles.fill} accessibilityLabel={label} />
         ) : (
           <Text style={styles.hint}>
             {image ? t("catImage.saved", { path: image.path }) : t("catImage.none")}

@@ -1,6 +1,8 @@
+import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import {
   Children,
   createContext,
+  Fragment,
   isValidElement,
   useContext,
   useEffect,
@@ -39,9 +41,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { directionalIcon, endAlign, startAlign, useI18n } from "../i18n";
 import { ZeeLoader } from "./ZeeLoader";
+import { BarcodeScannerModal, scanningAvailable } from "./BarcodeScanner";
 import { FitText } from "./FitText";
 import { BottomSheet } from "./BottomSheet";
-import { AnimatedListItem, PopOnChange, useCountUp, useRowMotion } from "./animated";
+import {
+  AnimatedListItem,
+  ListCellMotion,
+  PopOnChange,
+  useCountUp,
+  useRowMotion,
+} from "./animated";
 import { haptic } from "./haptics";
 import { enter, riseFromBottom, sinkToBottom, spring } from "./motion";
 import { PressableScale } from "./PressableScale";
@@ -157,6 +166,46 @@ export function useUnsavedChangesBar({
 }
 
 /** A vertically scrolling variant of {@link Screen}, for list and detail surfaces. */
+/** The long list a {@link ScrollScreen} draws after its content. Build it with {@link screenList}. */
+export interface ScreenList {
+  /** 0..count-1, kept stable between renders by {@link screenList}. */
+  indexes: readonly number[];
+  key: (index: number) => string;
+  render: (index: number) => ReactNode;
+  /** Shown under the last row (e.g. a "Load more" button). */
+  footer?: ReactNode;
+  /** Phones: called when the person scrolls near the last row (fetch the next page). */
+  onEndReached?: () => void;
+}
+
+const indexCache = new Map<number, readonly number[]>();
+function indexesUpTo(count: number): readonly number[] {
+  let cached = indexCache.get(count);
+  if (!cached) {
+    cached = Array.from({ length: count }, (_, index) => index);
+    if (indexCache.size > 50) indexCache.clear();
+    indexCache.set(count, cached);
+  }
+  return cached;
+}
+
+/** Rows for a {@link ScrollScreen} `list`: one entry per item, keyed and drawn by the caller. */
+export function screenList<T>(
+  items: readonly T[],
+  key: (item: T) => string,
+  render: (item: T, index: number) => ReactNode,
+  footer?: ReactNode,
+  onEndReached?: () => void,
+): ScreenList {
+  return {
+    indexes: indexesUpTo(items.length),
+    key: (index) => key(items[index]!),
+    render: (index) => render(items[index]!, index),
+    footer,
+    onEndReached,
+  };
+}
+
 export function ScrollScreen({
   children,
   fixedHeader,
@@ -165,8 +214,14 @@ export function ScrollScreen({
   scrollToTopSignal,
   onRefresh,
   refreshing = false,
+  list,
 }: {
   children: ReactNode;
+  /**
+   * A long list shown after `children`. On phones it is drawn by a recycling list that only keeps
+   * the rows on screen (thousands of orders stay smooth); the web build lays the rows out as usual.
+   */
+  list?: ScreenList;
   /** Stays visible above the scrolling content, inside the screen's safe area. */
   fixedHeader?: ReactNode;
   wide?: boolean;
@@ -180,6 +235,8 @@ export function ScrollScreen({
   const { styles, colors } = useStyles();
   const { dir, t } = useI18n();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const listRef = useRef<FlashListRef<number>>(null);
+  const recycled = Boolean(list) && Platform.OS !== "web";
   // Pull-to-refresh on iPhone: the brand spinner fades in, grows and turns as the list is pulled, then
   // stays while refreshing. (Android keeps its own brand-coloured refresh circle, which reports no
   // pull distance to follow.)
@@ -221,7 +278,30 @@ export function ScrollScreen({
   useEffect(() => {
     if (scrollToTopSignal === undefined) return;
     scrollRef.current?.scrollTo({ y: 0, animated: true });
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
   }, [scrollToTopSignal]);
+  const pullTracking = brandPull
+    ? {
+        scrollEventThrottle: 16,
+        onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) =>
+          pull.set(Math.max(0, -event.nativeEvent.contentOffset.y)),
+      }
+    : null;
+  const refreshControl = onRefresh ? (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      // iPhone: the system spinner is hidden and the brand one below follows the finger.
+      tintColor={brandPull ? "transparent" : colors.brand}
+      colors={[colors.brand]}
+      progressBackgroundColor={colors.surfaceRaised}
+      title={brandPull ? undefined : t("common.pullToRefresh")}
+      titleColor={colors.inkSubtle}
+    />
+  ) : undefined;
+  const pageContent = (
+    <UnsavedBarContext.Provider value={registerUnsaved}>{children}</UnsavedBarContext.Provider>
+  );
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={[styles.safeArea, { direction: dir }]}>
       {fixedHeader}
@@ -230,43 +310,60 @@ export function ScrollScreen({
         // iOS lifts with padding; Android resizes with the inset. Web renders it as a plain view.
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <ScrollView
-          ref={scrollRef}
-          {...(brandPull
-            ? {
-                scrollEventThrottle: 16,
-                onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) =>
-                  pull.set(Math.max(0, -event.nativeEvent.contentOffset.y)),
-              }
-            : null)}
-          contentContainerStyle={[
-            styles.scrollContent,
-            floating ? styles.scrollContentWithAction : null,
-          ]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            onRefresh ? (
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                // iPhone: the system spinner is hidden and the brand one below follows the finger.
-                tintColor={brandPull ? "transparent" : colors.brand}
-                colors={[colors.brand]}
-                progressBackgroundColor={colors.surfaceRaised}
-                title={brandPull ? undefined : t("common.pullToRefresh")}
-                titleColor={colors.inkSubtle}
-              />
-            ) : undefined
-          }
-        >
-          <View style={[styles.page, wide && styles.pageWide]}>
-            <UnsavedBarContext.Provider value={registerUnsaved}>
-              {children}
-            </UnsavedBarContext.Provider>
-          </View>
-        </ScrollView>
+        {recycled && list ? (
+          <FlashList
+            ref={listRef}
+            data={list.indexes}
+            keyExtractor={(index) => list.key(index)}
+            renderItem={({ item: index }) => (
+              <ListCellMotion index={index} style={[styles.listCell, wide && styles.pageWide]}>
+                {list.render(index)}
+              </ListCellMotion>
+            )}
+            ListHeaderComponent={
+              <View style={[styles.page, wide && styles.pageWide, styles.listHeader]}>
+                {pageContent}
+              </View>
+            }
+            ListFooterComponent={
+              <View style={[styles.listFooter, floating ? styles.listFooterWithAction : null]}>
+                {list.footer}
+              </View>
+            }
+            {...pullTracking}
+            onEndReached={list.onEndReached}
+            onEndReachedThreshold={0.6}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            refreshControl={refreshControl}
+          />
+        ) : (
+          <ScrollView
+            ref={scrollRef}
+            {...pullTracking}
+            contentContainerStyle={[
+              styles.scrollContent,
+              floating ? styles.scrollContentWithAction : null,
+            ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            refreshControl={refreshControl}
+          >
+            <View style={[styles.page, wide && styles.pageWide]}>
+              {pageContent}
+              {list && list.indexes.length > 0 ? (
+                <ResponsiveList>
+                  {list.indexes.map((index) => (
+                    <Fragment key={list.key(index)}>{list.render(index)}</Fragment>
+                  ))}
+                </ResponsiveList>
+              ) : null}
+              {list?.footer}
+            </View>
+          </ScrollView>
+        )}
         {brandPull ? (
           <Animated.View
             pointerEvents="none"
@@ -546,6 +643,7 @@ export function SearchField({
   placeholder,
   testID,
   autoFocus,
+  onScan,
 }: {
   value: string;
   onChangeText: (value: string) => void;
@@ -553,39 +651,71 @@ export function SearchField({
   testID?: string;
   /** Open the keyboard as soon as the field appears (the dedicated search screen). */
   autoFocus?: boolean;
+  /**
+   * Offer a camera button that reads a barcode on a tag. The scanned code is put in the field
+   * (through `onChangeText`) and then passed here, so a screen can jump straight to one exact match.
+   * Phones only: the web build never shows the button.
+   */
+  onScan?: (code: string) => void;
 }) {
   const { styles, colors } = useStyles();
   const { t, isRTL } = useI18n();
+  const [scanning, setScanning] = useState(false);
   const resolvedPlaceholder = placeholder ?? t("common.search");
+  const canScan = Boolean(onScan) && scanningAvailable();
   return (
-    <View style={styles.searchField}>
-      <AppIcon name="magnify" size={21} color={colors.inkSubtle} />
-      <TextInput
-        testID={testID}
-        accessibilityLabel={resolvedPlaceholder}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={resolvedPlaceholder}
-        placeholderTextColor={colors.inkSubtle}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoFocus={autoFocus}
-        returnKeyType="search"
-        style={[styles.searchInput, readingDirection(isRTL)]}
-      />
-      {value ? (
-        <Pressable
-          testID={testID ? `${testID}-clear` : undefined}
-          accessibilityRole="button"
-          accessibilityLabel={t("common.clearSearch")}
-          hitSlop={8}
-          onPress={() => onChangeText("")}
-          style={({ pressed }) => [styles.clearSearch, pressed && styles.buttonPressed]}
-        >
-          <AppIcon name="close-circle" size={20} color={colors.inkSubtle} />
-        </Pressable>
+    <>
+      {canScan ? (
+        <BarcodeScannerModal
+          visible={scanning}
+          onClose={() => setScanning(false)}
+          onScanned={(code) => {
+            onChangeText(code);
+            onScan?.(code);
+          }}
+        />
       ) : null}
-    </View>
+      (
+      <View style={styles.searchField}>
+        <AppIcon name="magnify" size={21} color={colors.inkSubtle} />
+        <TextInput
+          testID={testID}
+          accessibilityLabel={resolvedPlaceholder}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={resolvedPlaceholder}
+          placeholderTextColor={colors.inkSubtle}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoFocus={autoFocus}
+          returnKeyType="search"
+          style={[styles.searchInput, readingDirection(isRTL)]}
+        />
+        {value ? (
+          <Pressable
+            testID={testID ? `${testID}-clear` : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={t("common.clearSearch")}
+            hitSlop={8}
+            onPress={() => onChangeText("")}
+            style={({ pressed }) => [styles.clearSearch, pressed && styles.buttonPressed]}
+          >
+            <AppIcon name="close-circle" size={20} color={colors.inkSubtle} />
+          </Pressable>
+        ) : canScan ? (
+          <Pressable
+            testID={testID ? `${testID}-scan` : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={t("scan.open")}
+            hitSlop={8}
+            onPress={() => setScanning(true)}
+            style={({ pressed }) => [styles.clearSearch, pressed && styles.buttonPressed]}
+          >
+            <AppIcon name="barcode-scan" size={22} color={colors.ink} />
+          </Pressable>
+        ) : null}
+      </View>
+    </>
   );
 }
 
@@ -2105,6 +2235,26 @@ const useStyles = createThemedStyles((colors) => {
     scrollContentWithAction: { paddingBottom: layout.navigationClearance + 96 },
     page: { width: "100%", maxWidth: layout.contentMaxWidth, gap: spacing.lg },
     pageWide: { maxWidth: layout.wideContentMaxWidth },
+    // Recycled list (phones): header, rows and footer share the page's width and side padding.
+    listHeader: {
+      alignSelf: "center",
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.xl,
+      paddingBottom: spacing.md,
+    },
+    listCell: {
+      width: "100%",
+      maxWidth: layout.contentMaxWidth,
+      alignSelf: "center",
+      paddingHorizontal: spacing.xl,
+      paddingBottom: spacing.md,
+    },
+    listFooter: {
+      alignItems: "center",
+      paddingHorizontal: spacing.xl,
+      paddingBottom: layout.navigationClearance + spacing.xl,
+    },
+    listFooterWithAction: { paddingBottom: layout.navigationClearance + 96 },
     persistentActionLayer: {
       position: "absolute",
       left: 0,

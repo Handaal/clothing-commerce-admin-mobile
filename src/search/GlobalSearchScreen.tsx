@@ -164,6 +164,20 @@ export function matchVariantCodes(
     .map((entry) => entry.variant);
 }
 
+/**
+ * The one product a scanned code belongs to, or null when the code matches nothing or several
+ * products (then the person picks from the list). Sizes of the same product count as one.
+ */
+export function productForScannedCode(
+  variants: readonly VariantCode[],
+  code: string,
+): string | null {
+  const products = new Set(
+    variants.filter((variant) => codeMatchScore(variant, code) === 2).map((v) => v.productId),
+  );
+  return products.size === 1 ? [...products][0]! : null;
+}
+
 /** Everything else the box covers, loaded once (cached briefly) and filtered on the phone. */
 interface SearchIndex {
   variants: VariantCode[];
@@ -221,12 +235,18 @@ export function GlobalSearchResults({
   context,
   query,
   onOpen,
+  scannedCode,
 }: {
   client: TenantCommerceClient;
   context: MeContextResponse;
   query: string;
   /** Opens an app route, e.g. `/orders/123` or `/reports/daily`. */
   onOpen: (href: string) => void;
+  /**
+   * A code just read by the camera. When it belongs to exactly one product, that product opens
+   * straight away; otherwise the matches are listed as usual.
+   */
+  scannedCode?: string | null;
 }) {
   const { styles, colors } = useStyles();
   const { t } = useI18n();
@@ -300,6 +320,12 @@ export function GlobalSearchResults({
         : [],
     [products.state, query],
   );
+  useEffect(() => {
+    if (!scannedCode || query !== scannedCode || index.state.status !== "success") return;
+    const productId = productForScannedCode(index.state.data.variants, scannedCode);
+    if (productId) onOpen(`/products/${productId}`);
+  }, [index.state, onOpen, query, scannedCode]);
+
   const indexHits = useMemo(() => {
     if (index.state.status !== "success") return null;
     const data = index.state.data;
@@ -599,6 +625,7 @@ export function GlobalSearchScreen({
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState(initialQuery);
+  const [scanned, setScanned] = useState<string | null>(null);
   return (
     <ScrollScreen>
       <PageHeader title={t("search.title")} icon="magnify" onBack={onBack} />
@@ -608,8 +635,18 @@ export function GlobalSearchScreen({
         onChangeText={setQuery}
         placeholder={t("search.placeholder")}
         autoFocus
+        onScan={setScanned}
       />
-      <GlobalSearchResults client={client} context={context} query={query} onOpen={onOpen} />
+      <GlobalSearchResults
+        client={client}
+        context={context}
+        query={query}
+        scannedCode={scanned}
+        onOpen={(href) => {
+          setScanned(null);
+          onOpen(href);
+        }}
+      />
     </ScrollScreen>
   );
 }

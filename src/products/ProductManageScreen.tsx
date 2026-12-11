@@ -1,6 +1,6 @@
 import type { ProductDetailResponse, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import {
@@ -84,6 +84,7 @@ import {
 } from "./ProductOptionsSection";
 import { ProductBrandForm } from "./ProductBrandForm";
 import { errorHeading, formatMoneyMinor, isRetryable } from "./display";
+import { Photo } from "../ui/Photo";
 
 export interface ProductManageScreenProps {
   tenantId: string;
@@ -1163,8 +1164,8 @@ function MediaSection({
                 {media.previewUri ? (
                   // Photos grow in one after another as the page arrives.
                   <Animated.View entering={growIn(80 + Math.min(index, 6) * 50)}>
-                    <Image
-                      source={{ uri: media.previewUri }}
+                    <Photo
+                      uri={media.previewUri}
                       style={productStyles.mediaThumbnail}
                       accessibilityLabel={media.altText ?? t("pm.productImageAlt")}
                     />
@@ -1266,8 +1267,8 @@ function MediaSection({
         <>
           {picked.previewUri ? (
             <Animated.View entering={growIn()}>
-              <Image
-                source={{ uri: picked.previewUri }}
+              <Photo
+                uri={picked.previewUri}
                 style={productStyles.mediaPreview}
                 accessibilityLabel={t("pm.selectedPreview")}
               />

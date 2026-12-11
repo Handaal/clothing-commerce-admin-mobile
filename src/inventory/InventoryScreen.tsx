@@ -16,7 +16,7 @@ import {
   PageHeader,
   PressableRow,
   PrimaryButton,
-  ResponsiveList,
+  screenList,
   ScrollScreen,
   SearchField,
   type SelectOption,
@@ -37,6 +37,7 @@ import {
   type InventoryWithThreshold,
   type ProductStatus,
 } from "./load";
+import { itemsForScannedCode } from "./scan";
 import { StockItemSheet } from "./StockItemSheet";
 import { useInventoryJournal } from "./useInventoryJournal";
 
@@ -201,9 +202,12 @@ function StockContent({
     const matching = items.filter((item) => {
       if (location !== ALL_LOCATIONS && item.inventoryLocationId !== location) return false;
       if (!term) return true;
-      return [item.productName, item.sku, locationName(item.inventoryLocationId)].some((v) =>
-        v.toLowerCase().includes(term),
-      );
+      return [
+        item.productName,
+        item.sku,
+        item.barcode ?? "",
+        locationName(item.inventoryLocationId),
+      ].some((v) => v.toLowerCase().includes(term));
     });
     // Archived products sit at the bottom (each group keeps the server's order).
     return [...matching.filter((i) => !isArchived(i)), ...matching.filter(isArchived)];
@@ -225,8 +229,63 @@ function StockContent({
   const canReceiveNew =
     !!onReceiveNew && context.access.inventory.write.canReceive && context.access.catalog.canRead;
 
+  const stockRows = screenList(
+    listedItems,
+    (item) => `${item.inventoryLocationId}:${item.variantId}`,
+    (item) => {
+      const key = `${item.inventoryLocationId}:${item.variantId}`;
+      const archived = isArchived(item);
+      return (
+        <PressableRow
+          testID={`inventory-row-${key}`}
+          density="compact"
+          onPress={() => setSelected(item)}
+        >
+          <View style={[styles.row, archived && styles.archivedRow]}>
+            <View style={styles.icon}>
+              <AppIcon name="hanger" size={20} color={colors.brand} />
+            </View>
+            <View style={styles.copy}>
+              <Text numberOfLines={2} style={styles.name}>
+                {item.productName}
+              </Text>
+              <Text numberOfLines={1} style={styles.meta}>
+                {item.sku} · {locationName(item.inventoryLocationId)}
+              </Text>
+            </View>
+            {archived ? (
+              <Badge
+                label={t("stock.archived")}
+                tone="neutral"
+                testID={`inventory-archived-${key}`}
+              />
+            ) : null}
+            <Badge
+              label={String(item.onHand)}
+              tone={
+                archived
+                  ? "neutral"
+                  : item.onHand === 0
+                    ? "danger"
+                    : item.onHand <= LOW_STOCK
+                      ? "warning"
+                      : "neutral"
+              }
+              testID={`inventory-onhand-${key}`}
+            />
+          </View>
+        </PressableRow>
+      );
+    },
+  );
+
   return (
-    <ScrollScreen wide onRefresh={refresh} refreshing={refreshing}>
+    <ScrollScreen
+      wide
+      onRefresh={refresh}
+      refreshing={refreshing}
+      list={state.status === "success" && listedItems.length > 0 ? stockRows : undefined}
+    >
       <PageHeader title={t("inventory.title")} icon="warehouse" />
 
       {canReceiveNew && onReceiveNew ? (
@@ -338,6 +397,15 @@ function StockContent({
             onChangeText={setSearch}
             placeholder={t("inventory.searchPlaceholder")}
             testID="inventory-search"
+            onScan={(code) => {
+              // A tag that belongs to a single stock row opens it straight away.
+              const exact = itemsForScannedCode(
+                items,
+                code,
+                location === ALL_LOCATIONS ? null : location,
+              );
+              if (exact.length === 1) setSelected(exact[0]!);
+            }}
           />
           <SummaryStrip
             testID="inventory-summary"
@@ -394,56 +462,7 @@ function StockContent({
                 />
               }
             />
-          ) : (
-            <ResponsiveList>
-              {listedItems.map((item) => {
-                const key = `${item.inventoryLocationId}:${item.variantId}`;
-                const archived = isArchived(item);
-                return (
-                  <PressableRow
-                    key={key}
-                    testID={`inventory-row-${key}`}
-                    density="compact"
-                    onPress={() => setSelected(item)}
-                  >
-                    <View style={[styles.row, archived && styles.archivedRow]}>
-                      <View style={styles.icon}>
-                        <AppIcon name="hanger" size={20} color={colors.brand} />
-                      </View>
-                      <View style={styles.copy}>
-                        <Text numberOfLines={2} style={styles.name}>
-                          {item.productName}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.meta}>
-                          {item.sku} · {locationName(item.inventoryLocationId)}
-                        </Text>
-                      </View>
-                      {archived ? (
-                        <Badge
-                          label={t("stock.archived")}
-                          tone="neutral"
-                          testID={`inventory-archived-${key}`}
-                        />
-                      ) : null}
-                      <Badge
-                        label={String(item.onHand)}
-                        tone={
-                          archived
-                            ? "neutral"
-                            : item.onHand === 0
-                              ? "danger"
-                              : item.onHand <= LOW_STOCK
-                                ? "warning"
-                                : "neutral"
-                        }
-                        testID={`inventory-onhand-${key}`}
-                      />
-                    </View>
-                  </PressableRow>
-                );
-              })}
-            </ResponsiveList>
-          )}
+          ) : null}
         </>
       ) : null}
 

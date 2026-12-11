@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 
 import { subscribeAnyCommerceChange } from "../commerce/changes";
 import { classifyCommerceError, type ClassifiedCommerceError } from "../commerce/errors";
+import { subscribeOnline } from "../network/online";
 
 export type AsyncState<T> =
   | { status: "loading" }
@@ -12,7 +13,7 @@ export type AsyncState<T> =
 type AsyncAction<T> =
   | { type: "reset" }
   | { type: "success"; data: T }
-  | { type: "error"; error: ClassifiedCommerceError };
+  | { type: "error"; error: ClassifiedCommerceError; keepContent?: boolean };
 
 const LIVE_REFRESH_MS = 120_000;
 
@@ -29,6 +30,10 @@ const LIVE_REFRESH_MS = 120_000;
  * `live` is for read-only lists and figures (never forms): sales at a till, website orders and edits on
  * another phone appear without a manual refresh. It rereads quietly when the app comes back to the
  * front, after any write made in this app, and every two minutes; a failed quiet read keeps the content.
+ *
+ * Bad connections: a pull-to-refresh that fails because the phone is offline keeps what is on
+ * screen (the app-wide offline bar says why). When the connection comes back, a screen that failed
+ * to load tries again by itself, and a live screen rereads.
  */
 export function useAsync<T>(
   producer: () => Promise<T>,
@@ -51,7 +56,9 @@ export function useAsync<T>(
         case "success":
           return { status: "success", data: action.data };
         case "error":
-          return { status: "error", error: action.error };
+          return action.keepContent && _state.status === "success"
+            ? _state
+            : { status: "error", error: action.error };
       }
     },
     { status: "loading" },
@@ -66,7 +73,8 @@ export function useAsync<T>(
     loadedRef.current = false;
     // A user-initiated refresh keeps the current content on screen; only a cold load resets to the
     // skeleton/spinner state.
-    if (!refreshingRef.current) dispatch({ type: "reset" });
+    const userRefresh = refreshingRef.current;
+    if (!userRefresh) dispatch({ type: "reset" });
     const settle = () => {
       if (!active) return;
       refreshingRef.current = false;
@@ -81,7 +89,14 @@ export function useAsync<T>(
         settle();
       },
       (error) => {
-        if (active) dispatch({ type: "error", error: classifyCommerceError(error) });
+        if (active) {
+          const classified = classifyCommerceError(error);
+          dispatch({
+            type: "error",
+            error: classified,
+            keepContent: userRefresh && classified.kind === "network",
+          });
+        }
         settle();
       },
     );
@@ -110,13 +125,26 @@ export function useAsync<T>(
       if (next === "active") reread();
     });
     const unsubscribe = subscribeAnyCommerceChange(reread);
+    const stopOnline = subscribeOnline((online) => {
+      if (online) reread();
+    });
     return () => {
       active = false;
       clearInterval(timer);
       subscription.remove();
       unsubscribe();
+      stopOnline();
     };
   }, [live, producer]);
+
+  // Back online: a screen stuck on a failed load tries again by itself.
+  const failed = state.status === "error";
+  useEffect(() => {
+    if (!failed) return;
+    return subscribeOnline((online) => {
+      if (online) setAttempt((n) => n + 1);
+    });
+  }, [failed]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const refresh = useCallback(() => {

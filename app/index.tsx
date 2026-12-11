@@ -136,6 +136,7 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
   const [refreshKey, setRefreshKey] = useState(0);
   // The Home search box searches everything in place: while it has text, results replace the dashboard.
   const [query, setQuery] = useState("");
+  const [scanned, setScanned] = useState<string | null>(null);
   const searching = query.trim().length > 0;
   const refresh = () => {
     invalidateHomeSignals(client);
@@ -184,6 +185,7 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
         value={query}
         onChangeText={setQuery}
         placeholder={t("search.open")}
+        onScan={setScanned}
       />
 
       {searching ? (
@@ -191,7 +193,11 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
           client={client}
           context={context}
           query={query}
-          onOpen={(href) => router.push(href as Href)}
+          scannedCode={scanned}
+          onOpen={(href) => {
+            setScanned(null);
+            router.push(href as Href);
+          }}
         />
       ) : (
         <>

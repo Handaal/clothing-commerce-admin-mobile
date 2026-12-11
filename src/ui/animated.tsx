@@ -14,7 +14,7 @@ import Animated, {
 
 import { haptic } from "./haptics";
 import { AppIcon } from "./Icon";
-import { duration, easing, enter, exit, layoutMove, spring } from "./motion";
+import { duration, easing, enter, exit, layoutMove, spring, STAGGER_LIMIT } from "./motion";
 
 /**
  * Small animated building blocks shared by the UI kit. Each one is calm by default, honours Reduce
@@ -81,6 +81,26 @@ export function AnimatedListItem({
 }) {
   return (
     <Animated.View entering={enter(index)} exiting={exit()} layout={layoutMove()} style={style}>
+      <AnimatedListContext.Provider value>{children}</AnimatedListContext.Provider>
+    </Animated.View>
+  );
+}
+
+/**
+ * One cell of a long, recycled list (FlashList). Only the first screenful rises in; cells further
+ * down appear as they scroll in, with no exit or glide (recycled cells would replay them wrongly).
+ */
+export function ListCellMotion({
+  index,
+  style,
+  children,
+}: {
+  index: number;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  return (
+    <Animated.View entering={index <= STAGGER_LIMIT ? enter(index) : undefined} style={style}>
       <AnimatedListContext.Provider value>{children}</AnimatedListContext.Provider>
     </Animated.View>
   );

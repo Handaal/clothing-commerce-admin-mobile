@@ -1,6 +1,6 @@
 import type { TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useEffect, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { getPublicMediaBaseUrl } from "../config/env";
 import { useI18n } from "../i18n";
@@ -16,6 +16,7 @@ import { radius, spacing, typography } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import type { StorefrontContentErrors, StorefrontContentForm } from "./content-form";
 import { PressableScale } from "../ui/PressableScale";
+import { Photo as CachedPhoto } from "../ui/Photo";
 
 type Photo = { id: string; bucket: string; path: string; altText: string | null };
 
@@ -110,10 +111,10 @@ export function HeroProductEditor({
                   testID={`hero-product-photo-${photo.id}`}
                 >
                   {mediaBase ? (
-                    <Image
-                      source={{ uri: `${mediaBase}/${photo.bucket}/${photo.path}` }}
+                    <CachedPhoto
+                      uri={`${mediaBase}/${photo.bucket}/${photo.path}`}
                       style={styles.photoFill}
-                      resizeMode="cover"
+                      accessibilityLabel={photo.altText ?? undefined}
                     />
                   ) : (
                     <Text style={styles.caption}>{index + 1}</Text>
