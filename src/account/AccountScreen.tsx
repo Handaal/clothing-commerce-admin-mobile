@@ -5,6 +5,7 @@ import {
 } from "@shifted/clothing-commerce-sdk";
 import { useState } from "react";
 
+import { BiometricLockSetting } from "../auth/AppLock";
 import { secureIdempotencyKey } from "../inventory/idempotency";
 import { useI18n, type MessageKey } from "../i18n";
 import { RecoveryCode } from "../onboarding/RecoveryCode";
@@ -112,6 +113,7 @@ export function AccountScreen({
       {message ? (
         <Notice tone={message.tone} message={t(message.key)} testID="account-message" />
       ) : null}
+      <BiometricLockSetting />
       <TextField
         label={t("account.current")}
         value={current}

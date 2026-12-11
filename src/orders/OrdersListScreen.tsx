@@ -16,7 +16,7 @@ import {
   PressableRow,
   PrimaryButton,
   ReadOnlyChip,
-  ResponsiveList,
+  screenList,
   ScrollScreen,
   SearchField,
   SkeletonRows,
@@ -197,8 +197,67 @@ function OrdersListContent({
     );
   }, [allOrders, channel, normalizedQuery]);
 
+  const orderRows = screenList(
+    visibleOrders,
+    (order) => order.id,
+    (order) => (
+      <SwipeRow
+        key={order.id}
+        testID={`order-swipe-${order.id}`}
+        actions={contactActions(order.customerPhone, t)}
+      >
+        <PressableRow
+          testID={`order-row-${order.id}`}
+          onPress={() => onOpenOrder(order.id)}
+          density="compact"
+        >
+          <View style={orderStyles.orderCopy}>
+            <View style={orderStyles.titleRow}>
+              <Text numberOfLines={1} style={orderStyles.orderNumber}>
+                {order.orderNumber}
+              </Text>
+              <Text style={orderStyles.totalValue}>
+                {formatMoneyMinor(order.totalMinor, order.currency)}
+              </Text>
+            </View>
+            <View style={orderStyles.metadataRow}>
+              <ChannelBadge channel={order.channel} testID={`order-channel-badge-${order.id}`} />
+              {/* An open online order shows how far it has shipped (To fulfil / Partly / Fulfilled),
+                  which is what staff act on; cancelled and POS orders keep the order status. */}
+              <StatusBadge
+                status={
+                  awaitingConfirmation(order, order.fulfillmentStatus)
+                    ? "to_confirm"
+                    : order.channel === "online" &&
+                        order.status === "placed" &&
+                        order.fulfillmentStatus
+                      ? order.fulfillmentStatus
+                      : order.status
+                }
+                testID={`order-status-${order.id}`}
+              />
+              <Text
+                testID={`order-channel-${order.id}`}
+                numberOfLines={1}
+                style={orderStyles.dateText}
+              >
+                {formatOrderDate(order.placedAt)}
+                {order.customerName ? ` · ${order.customerName}` : ""}
+              </Text>
+            </View>
+          </View>
+        </PressableRow>
+      </SwipeRow>
+    ),
+  );
+
   return (
-    <ScrollScreen wide onRefresh={refresh} refreshing={refreshing}>
+    <ScrollScreen
+      wide
+      onRefresh={refresh}
+      refreshing={refreshing}
+      list={state.status === "success" ? orderRows : undefined}
+    >
       <PageHeader
         title={t("orders.title")}
         action={
@@ -304,62 +363,6 @@ function OrdersListContent({
           message={t("orders.emptyAllBody")}
           action={<PrimaryButton label={t("orders.refresh")} icon="refresh" onPress={refresh} />}
         />
-      ) : null}
-      {state.status === "success" && visibleOrders.length > 0 ? (
-        <ResponsiveList>
-          {visibleOrders.map((order) => (
-            <SwipeRow
-              key={order.id}
-              testID={`order-swipe-${order.id}`}
-              actions={contactActions(order.customerPhone, t)}
-            >
-              <PressableRow
-                testID={`order-row-${order.id}`}
-                onPress={() => onOpenOrder(order.id)}
-                density="compact"
-              >
-                <View style={orderStyles.orderCopy}>
-                  <View style={orderStyles.titleRow}>
-                    <Text numberOfLines={1} style={orderStyles.orderNumber}>
-                      {order.orderNumber}
-                    </Text>
-                    <Text style={orderStyles.totalValue}>
-                      {formatMoneyMinor(order.totalMinor, order.currency)}
-                    </Text>
-                  </View>
-                  <View style={orderStyles.metadataRow}>
-                    <ChannelBadge
-                      channel={order.channel}
-                      testID={`order-channel-badge-${order.id}`}
-                    />
-                    {/* An open online order shows how far it has shipped (To fulfil / Partly / Fulfilled),
-                      which is what staff act on; cancelled and POS orders keep the order status. */}
-                    <StatusBadge
-                      status={
-                        awaitingConfirmation(order, order.fulfillmentStatus)
-                          ? "to_confirm"
-                          : order.channel === "online" &&
-                              order.status === "placed" &&
-                              order.fulfillmentStatus
-                            ? order.fulfillmentStatus
-                            : order.status
-                      }
-                      testID={`order-status-${order.id}`}
-                    />
-                    <Text
-                      testID={`order-channel-${order.id}`}
-                      numberOfLines={1}
-                      style={orderStyles.dateText}
-                    >
-                      {formatOrderDate(order.placedAt)}
-                      {order.customerName ? ` · ${order.customerName}` : ""}
-                    </Text>
-                  </View>
-                </View>
-              </PressableRow>
-            </SwipeRow>
-          ))}
-        </ResponsiveList>
       ) : null}
     </ScrollScreen>
   );

@@ -1,12 +1,13 @@
 import type { ReceiptDesign } from "@shifted/clothing-commerce-sdk";
 import type { ReactNode } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useI18n } from "../i18n";
 import { formatDateTime } from "../i18n/format-date";
 import { fonts } from "../ui/theme";
 import type { ReceiptSettings } from "./model";
 import { RECEIPT_MARK } from "./receipt-mark";
+import { Photo } from "../ui/Photo";
 
 // Bar and gap widths of the example order number; only its look matters in a preview.
 const BARS = [
@@ -52,10 +53,10 @@ export function ReceiptPreview({
   return (
     <View style={styles.paper} testID="receipt-preview">
       {design.showLogo ? (
-        <Image
-          source={{ uri: RECEIPT_MARK }}
+        <Photo
+          uri={RECEIPT_MARK}
           style={styles.logo}
-          resizeMode="contain"
+          fit="contain"
           accessibilityLabel={t("receipt.showLogo")}
         />
       ) : null}

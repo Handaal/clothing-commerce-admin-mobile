@@ -12,7 +12,22 @@
       "expo-sharing",
       "expo-localization",
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      "expo-image",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Commerce Admin to use the camera to scan barcodes on product tags.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow Commerce Admin to use Face ID to unlock the app."
+        }
+      ],
+      ["expo-notifications", {}]
     ],
     "experiments": {
       "typedRoutes": true

@@ -15,7 +15,7 @@ import {
   PageHeader,
   PressableRow,
   PrimaryButton,
-  ResponsiveList,
+  screenList,
   ScrollScreen,
   SearchField,
   SectionHeading,
@@ -177,8 +177,37 @@ function ProductsListContent({
     }
   }, [client, statusFilter, state, extraPages, loadingMore]);
 
+  const canLoadMore = state.status === "success" && hasMore && !normalizedQuery;
+  const productRows = screenList(
+    items,
+    (product) => product.id,
+    (product) => (
+      <ProductRow
+        product={product}
+        brandName={brandNameById.get(product.brandId)}
+        onOpen={() => onOpenProduct(product.id)}
+      />
+    ),
+    canLoadMore && items.length > 0 ? (
+      <PrimaryButton
+        testID="products-load-more"
+        label={loadingMore ? t("common.loadingMore") : t("common.loadMore")}
+        icon="chevron-down"
+        variant="secondary"
+        disabled={loadingMore}
+        onPress={() => void onLoadMore()}
+      />
+    ) : undefined,
+    canLoadMore && !loadingMore ? () => void onLoadMore() : undefined,
+  );
+
   return (
-    <ScrollScreen wide onRefresh={refresh} refreshing={refreshing}>
+    <ScrollScreen
+      wide
+      onRefresh={refresh}
+      refreshing={refreshing}
+      list={state.status === "success" ? productRows : undefined}
+    >
       <PageHeader
         eyebrow={t("products.eyebrow")}
         title={t("products.title")}
@@ -292,28 +321,6 @@ function ProductsListContent({
               onPress={() => setQuery("")}
             />
           }
-        />
-      ) : null}
-      {state.status === "success" && items.length > 0 ? (
-        <ResponsiveList>
-          {items.map((product) => (
-            <ProductRow
-              key={product.id}
-              product={product}
-              brandName={brandNameById.get(product.brandId)}
-              onOpen={() => onOpenProduct(product.id)}
-            />
-          ))}
-        </ResponsiveList>
-      ) : null}
-      {state.status === "success" && items.length > 0 && hasMore && !normalizedQuery ? (
-        <PrimaryButton
-          testID="products-load-more"
-          label={loadingMore ? t("common.loadingMore") : t("common.loadMore")}
-          icon="chevron-down"
-          variant="secondary"
-          disabled={loadingMore}
-          onPress={() => void onLoadMore()}
         />
       ) : null}
     </ScrollScreen>

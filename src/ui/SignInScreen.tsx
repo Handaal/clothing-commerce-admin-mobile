@@ -1,7 +1,14 @@
 import { AccountPasswordSchema, ApiHttpError } from "@shifted/clothing-commerce-sdk";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
+import { biometricNameKey, useAppLock } from "../auth/AppLock";
+import {
+  confirmWithBiometrics,
+  forgetBiometricSignIn,
+  readSavedSignIn,
+  savedSignInUsername,
+} from "../auth/biometrics";
 import { useI18n, type MessageKey } from "../i18n";
 import { BusinessSetupScreen } from "../onboarding/BusinessSetupScreen";
 import { useSession } from "../session/SessionProvider";
@@ -71,6 +78,19 @@ export function SignInScreen({
   const { styles, colors } = useStyles();
   const { signIn, recoverAccount } = useSession();
   const { t } = useI18n();
+  const lock = useAppLock();
+  const method = t(biometricNameKey(lock.support.kind));
+  // The username kept for Face ID sign-in on this phone (only while the lock is on).
+  const [savedUser, setSavedUser] = useState<string | null>(null);
+  useEffect(() => {
+    if (!lock.enabled) return;
+    let active = true;
+    void savedSignInUsername().then((name) => active && setSavedUser(name));
+    return () => {
+      active = false;
+    };
+  }, [lock.enabled]);
+  const quickUser = lock.enabled ? savedUser : null;
   const [mode, setMode] = useState<"sign-in" | "recover">("sign-in");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -98,6 +118,7 @@ export function SignInScreen({
         setNotice({ tone: "success", key: "signIn.recovered" });
       } else {
         await signIn({ username: name, password });
+        lock.afterPasswordSignIn({ username: name, password });
       }
     } catch (error) {
       const status = error instanceof ApiHttpError ? error.status : 0;
@@ -118,6 +139,32 @@ export function SignInScreen({
       setBusy(false);
     }
   };
+  const quickSignIn = async () => {
+    if (busy) return;
+    setNotice(null);
+    const passed = await confirmWithBiometrics(t("lock.unlockPrompt"), t("common.cancel"));
+    if (!passed) return;
+    const saved = await readSavedSignIn();
+    if (!saved) return setSavedUser(null);
+    setBusy(true);
+    try {
+      await signIn(saved);
+    } catch (error) {
+      const status = error instanceof ApiHttpError ? error.status : 0;
+      if (status === 400 || status === 401) {
+        await forgetBiometricSignIn();
+        setSavedUser(null);
+        setUsername(saved.username);
+        setQuickNotice(t("lock.signInStale", { method }));
+      } else {
+        setNotice({ tone: "danger", key: status === 429 ? "signIn.locked" : "signIn.failed" });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const [quickNotice, setQuickNotice] = useState<string | null>(null);
+
   function switchTo(next: typeof mode) {
     setMode(next);
     setNotice(null);
@@ -133,6 +180,18 @@ export function SignInScreen({
       <Eyebrow>{t("signIn.eyebrow")}</Eyebrow>
       <Title>{t(recovering ? "signIn.recoverTitle" : "signIn.title")}</Title>
       <Body>{t(recovering ? "signIn.recoverBody" : "signIn.subtitle")}</Body>
+      {quickUser && !recovering ? (
+        <PrimaryButton
+          testID="sign-in-biometric"
+          icon={lock.support.kind === "fingerprint" ? "fingerprint" : "face-recognition"}
+          label={`${t("lock.signInWith", { method })} · ${t("lock.signInAs", { username: quickUser })}`}
+          onPress={() => void quickSignIn()}
+          disabled={busy}
+        />
+      ) : null}
+      {quickNotice ? (
+        <Notice tone="info" message={quickNotice} testID="sign-in-quick-notice" />
+      ) : null}
       {onReconnect ? (
         <Notice
           tone="warning"

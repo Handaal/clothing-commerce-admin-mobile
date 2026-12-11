@@ -1,6 +1,6 @@
 import type { StorefrontContent, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import {
   MediaStorageUnavailableError,
@@ -51,6 +51,7 @@ import {
   type StorefrontContentForm,
 } from "./content-form";
 import { HeroProductEditor } from "./HeroProductEditor";
+import { Photo } from "../ui/Photo";
 
 export type StorefrontContentClient = Pick<
   TenantCommerceClient,
@@ -286,10 +287,9 @@ function ContentEditor({
           testID="hero-image-preview"
         >
           {imageUri ? (
-            <Image
-              source={{ uri: imageUri }}
+            <Photo
+              uri={imageUri}
               style={styles.heroImageFill}
-              resizeMode="cover"
               accessibilityLabel={form.imageAlt || t("sfContent.heroImage")}
             />
           ) : (
@@ -332,10 +332,9 @@ function ContentEditor({
             <Body>{t("sfContent.mobileImageHint")}</Body>
             {mobileImageUri ? (
               <View style={styles.heroImagePhone} testID="hero-mobile-image-preview">
-                <Image
-                  source={{ uri: mobileImageUri }}
+                <Photo
+                  uri={mobileImageUri}
                   style={styles.heroImageFill}
-                  resizeMode="cover"
                   accessibilityLabel={t("sfContent.mobileImage")}
                 />
               </View>

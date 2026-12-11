@@ -3,8 +3,11 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { AppLockProvider } from "../src/auth/AppLock";
 import { restorePersistedLocale, useI18n } from "../src/i18n";
 import { ManagementShell } from "../src/navigation/ManagementShell";
+import { OfflineBanner } from "../src/network/OfflineBanner";
+import { PushAlerts } from "../src/notifications/PushAlerts";
 import { SessionProvider } from "../src/session/SessionProvider";
 import { ThemedStatusBar } from "../src/ui/ThemedStatusBar";
 import { useReducedMotion } from "../src/ui/useReducedMotion";
@@ -54,28 +57,32 @@ export default function RootLayout() {
       <View style={[styles.root, { direction: dir, backgroundColor: colors.canvas }]}>
         <ToastProvider>
           <SessionProvider>
-            <ThemedStatusBar />
-            <ManagementShell>
-              <Stack
-                screenOptions={({ route }) => ({
-                  headerShown: false,
-                  // Primary destinations cross-fade. Details rise into place with a soft fade.
-                  animation: reduceMotion
-                    ? "none"
-                    : PRIMARY_ROUTES.has(route.name)
-                      ? "fade"
-                      : "fade_from_bottom",
-                  animationDuration: PRIMARY_ROUTES.has(route.name) ? 180 : 280,
-                  animationTypeForReplace: "push",
-                  gestureEnabled: true,
-                  // Status bar style is owned by <ThemedStatusBar /> (expo-status-bar). Do not set
-                  // `statusBarStyle` here: react-native-screens' per-screen status bar needs
-                  // UIViewControllerBasedStatusBarAppearance=YES, which Expo Go doesn't set, so iOS
-                  // shows a red error screen.
-                  contentStyle: { backgroundColor: colors.canvas },
-                })}
-              />
-            </ManagementShell>
+            <AppLockProvider>
+              <ThemedStatusBar />
+              <ManagementShell>
+                <Stack
+                  screenOptions={({ route }) => ({
+                    headerShown: false,
+                    // Primary destinations cross-fade. Details rise into place with a soft fade.
+                    animation: reduceMotion
+                      ? "none"
+                      : PRIMARY_ROUTES.has(route.name)
+                        ? "fade"
+                        : "fade_from_bottom",
+                    animationDuration: PRIMARY_ROUTES.has(route.name) ? 180 : 280,
+                    animationTypeForReplace: "push",
+                    gestureEnabled: true,
+                    // Status bar style is owned by <ThemedStatusBar /> (expo-status-bar). Do not set
+                    // `statusBarStyle` here: react-native-screens' per-screen status bar needs
+                    // UIViewControllerBasedStatusBarAppearance=YES, which Expo Go doesn't set, so iOS
+                    // shows a red error screen.
+                    contentStyle: { backgroundColor: colors.canvas },
+                  })}
+                />
+              </ManagementShell>
+              <OfflineBanner />
+              <PushAlerts />
+            </AppLockProvider>
           </SessionProvider>
         </ToastProvider>
       </View>
