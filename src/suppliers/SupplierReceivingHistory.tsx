@@ -90,9 +90,6 @@ export function SupplierReceivingHistory({ adapter, supplierId }: SupplierReceiv
             {receipt.reference ? (
               <InfoRow label={t("suppliers.reference")} value={receipt.reference} />
             ) : null}
-            {receipt.actor ? (
-              <InfoRow label={t("supReceiving.receivedBy")} value={receipt.actor} />
-            ) : null}
             <InfoRow label={t("supReceiving.lines")} value={String(receipt.lines.length)} />
             {receipt.lines.map((line, index) => (
               <InfoRow

@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useI18n, type MessageKey } from "../i18n";
 import { useSession } from "../session/SessionProvider";
+import { addSignOutTask } from "../session/sign-out-tasks";
 import {
   Body,
   ConfirmDialog,
@@ -22,7 +23,7 @@ import {
   Title,
   Toggle,
 } from "../ui/components";
-import { AppIcon } from "../ui/Icon";
+import { AppIcon, type AppIconName } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
 import { radius, spacing } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
@@ -49,6 +50,12 @@ interface AppLockValue {
   setEnabled: (on: boolean) => Promise<boolean>;
   /** Called after a password sign-in: refresh kept details, or ask "Use Face ID next time?". */
   afterPasswordSignIn: (saved: SavedSignIn) => void;
+  /**
+   * True when the sign-in screen should ask for Face ID by itself: once each time the app opens or
+   * returns after a minute, but not right after the person chose to sign out.
+   */
+  autoSignIn: boolean;
+  autoSignInUsed: () => void;
 }
 
 const AppLockContext = createContext<AppLockValue>({
@@ -56,6 +63,8 @@ const AppLockContext = createContext<AppLockValue>({
   enabled: false,
   setEnabled: async () => false,
   afterPasswordSignIn: () => undefined,
+  autoSignIn: false,
+  autoSignInUsed: () => undefined,
 });
 
 export function useAppLock(): AppLockValue {
@@ -68,6 +77,11 @@ export function biometricNameKey(kind: BiometricKind): MessageKey {
   if (kind === "fingerprint") return Platform.OS === "ios" ? "lock.touchId" : "lock.fingerprint";
   if (kind === "iris") return "lock.iris";
   return "lock.passcode";
+}
+
+export function biometricIcon(kind: BiometricKind): AppIconName {
+  if (kind === "face") return "face-recognition";
+  return kind === "fingerprint" ? "fingerprint" : "lock-outline";
 }
 
 const SIGNED_OUT_PHASES = new Set(["initializing", "signed-out"]);
@@ -89,6 +103,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   // Starts locked: a kept sign-in opening the app must pass Face ID first.
   const [locked, setLocked] = useState(true);
   const [offer, setOffer] = useState<SavedSignIn | null>(null);
+  const [autoSignIn, setAutoSignIn] = useState(true);
   const backgroundAt = useRef<number | null>(null);
 
   useEffect(() => {
@@ -108,7 +123,10 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "background") backgroundAt.current = Date.now();
       if (next === "active" && backgroundAt.current !== null) {
-        if (Date.now() - backgroundAt.current >= RELOCK_AFTER_MS) setLocked(true);
+        if (Date.now() - backgroundAt.current >= RELOCK_AFTER_MS) {
+          setLocked(true);
+          setAutoSignIn(true);
+        }
         backgroundAt.current = null;
       }
     });
@@ -116,6 +134,11 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signedIn = !SIGNED_OUT_PHASES.has(state.phase);
+  const autoSignInUsed = useCallback(() => setAutoSignIn(false), []);
+  useEffect(() => {
+    if (!signedIn) return;
+    return addSignOutTask(async () => setAutoSignIn(false));
+  }, [signedIn]);
   // Signing in with the password is proof enough: the cover only returns on the next open/return.
   if (state.phase === "signed-out" && locked) setLocked(false);
 
@@ -153,17 +176,21 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     setOffer(null);
     void markBiometricOfferShown();
     if (!saved) return;
+    const method = t(biometricNameKey(support.kind));
     const turnedOn = await setEnabled(true);
     if (turnedOn) {
       await saveBiometricSignIn(saved);
-      toast.success(t("lock.turnedOn", { method: t(biometricNameKey(support.kind)) }));
+      toast.success(t("lock.turnedOn", { method }));
+    } else {
+      toast.info(t("lock.notTurnedOn"));
     }
   };
 
   const value = useMemo<AppLockValue>(
-    () => ({ support, enabled, setEnabled, afterPasswordSignIn }),
-    [support, enabled, setEnabled, afterPasswordSignIn],
+    () => ({ support, enabled, setEnabled, afterPasswordSignIn, autoSignIn, autoSignInUsed }),
+    [support, enabled, setEnabled, afterPasswordSignIn, autoSignIn, autoSignInUsed],
   );
+  const unlocked = useCallback(() => setLocked(false), []);
 
   const covered = signedIn && locked && enabled !== false;
   return (
@@ -173,17 +200,13 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
         enabled === null ? (
           <BlankCover />
         ) : (
-          <LockScreen
-            kind={support.kind}
-            onUnlocked={() => setLocked(false)}
-            onSignOut={() => void signOut()}
-          />
+          <LockScreen kind={support.kind} onUnlocked={unlocked} onSignOut={() => void signOut()} />
         )
       ) : null}
       <ConfirmDialog
         visible={offer !== null}
         tone="brand"
-        icon="face-recognition"
+        icon={biometricIcon(support.kind)}
         title={t("lock.offerTitle", { method: t(biometricNameKey(support.kind)) })}
         message={t("lock.offerBody")}
         confirmLabel={t("lock.offerYes")}
@@ -225,39 +248,26 @@ function LockScreen({
     if (passed) onUnlocked();
   }, [onUnlocked, t]);
 
-  // Ask straight away; the button is there if the person cancelled.
+  // Ask straight away; the button is there if the person cancelled. The answer always counts: the
+  // session keeps loading behind this cover, and a re-render must not throw away a passed check.
   useEffect(() => {
-    let active = true;
     void confirmWithBiometrics(t("lock.unlockPrompt"), t("common.cancel")).then((passed) => {
-      if (active && passed) onUnlocked();
+      if (passed) onUnlocked();
     });
-    return () => {
-      active = false;
-    };
   }, [onUnlocked, t]);
 
   return (
     <View style={styles.cover} testID="app-lock">
       <SafeAreaView style={styles.content}>
         <View style={styles.mark}>
-          <AppIcon
-            name={
-              kind === "face"
-                ? "face-recognition"
-                : kind === "fingerprint"
-                  ? "fingerprint"
-                  : "lock-outline"
-            }
-            size={34}
-            color={colors.onBrand}
-          />
+          <AppIcon name={biometricIcon(kind)} size={34} color={colors.onBrand} />
         </View>
         <Title>{t("lock.title")}</Title>
         <Body>{t("lock.body", { method })}</Body>
         <View style={styles.actions}>
           <PrimaryButton
             testID="app-lock-unlock"
-            icon={kind === "fingerprint" ? "fingerprint" : "face-recognition"}
+            icon={biometricIcon(kind)}
             label={t("lock.unlock", { method })}
             disabled={asking}
             onPress={() => void unlock()}
@@ -311,10 +321,7 @@ export function BiometricLockSetting() {
   if (!support.available || enabled === null) return null;
   const method = t(biometricNameKey(support.kind));
   return (
-    <FormSection
-      title={t("lock.settingTitle", { method })}
-      icon={support.kind === "fingerprint" ? "fingerprint" : "face-recognition"}
-    >
+    <FormSection title={t("lock.settingTitle", { method })} icon={biometricIcon(support.kind)}>
       <Toggle
         testID="biometric-lock-toggle"
         value={enabled}
@@ -326,6 +333,7 @@ export function BiometricLockSetting() {
           void setEnabled(next).then((changed) => {
             setBusy(false);
             if (changed) toast.success(t(next ? "lock.turnedOn" : "lock.turnedOff", { method }));
+            else toast.info(t("lock.notTurnedOn"));
           });
         }}
       />

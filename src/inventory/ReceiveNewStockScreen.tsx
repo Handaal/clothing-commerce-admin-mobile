@@ -148,6 +148,7 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   // ── Item fields ─────────────────────────────────────────────────────────────────────────────────
   const [name, setName] = useState("");
   const [styleCode, setStyleCode] = useState("");
+  const [colour, setColour] = useState("");
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [locationId, setLocationId] = useState<string | null>(
@@ -346,7 +347,8 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           priceMinor: priceParsed.amountMinor,
           costMinor: costParsed && costParsed.ok ? costParsed.amountMinor : null,
           inventoryLocationId: locationId ?? "",
-          variants: buildVariants(name, styleCode, sizes, parsedQty(standardQty)),
+          variants: buildVariants(name, styleCode, sizes, parsedQty(standardQty), colour),
+          ...(colour.trim() ? { colour: colour.trim() } : {}),
           categoryId: subcategoryId || categoryId || null,
           publish,
         },
@@ -453,6 +455,14 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           autoCapitalize="characters"
           hint={t("receive.skuHint", { sku: skuPreview })}
           testID="receive-style"
+        />
+        <TextField
+          label={t("receive.colour")}
+          value={colour}
+          onChangeText={locked ? () => undefined : setColour}
+          placeholder={t("receive.colourExample")}
+          autoCapitalize="words"
+          testID="receive-colour"
         />
         <SelectField
           label={t("receive.category")}

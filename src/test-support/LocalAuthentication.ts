@@ -19,6 +19,8 @@ export const localAuthTest = {
   level: SecurityLevel.BIOMETRIC_STRONG as SecurityLevel,
   pass: true,
   prompts: [] as string[],
+  /** Set to keep the system prompt open until this settles. */
+  hold: null as Promise<void> | null,
 };
 
 export const hasHardwareAsync = async () => localAuthTest.hardware;
@@ -27,6 +29,7 @@ export const supportedAuthenticationTypesAsync = async () => localAuthTest.types
 export const getEnrolledLevelAsync = async () => localAuthTest.level;
 export async function authenticateAsync(options?: { promptMessage?: string }) {
   localAuthTest.prompts.push(options?.promptMessage ?? "");
+  await localAuthTest.hold;
   return localAuthTest.pass
     ? ({ success: true } as const)
     : ({ success: false, error: "user_cancel" } as const);

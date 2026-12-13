@@ -27,6 +27,7 @@ export default defineConfig({
       // load under jsdom; each gets a small stand-in with the shapes the app uses.
       ...[
         ["expo-camera", "ExpoCamera.tsx"],
+        ["expo-constants", "ExpoConstants.ts"],
         ["@shopify/flash-list", "FlashList.tsx"],
         ["@react-native-community/netinfo", "NetInfo.ts"],
         ["expo-local-authentication", "LocalAuthentication.ts"],

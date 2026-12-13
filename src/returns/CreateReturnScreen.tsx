@@ -37,13 +37,14 @@ import { useMutation } from "../ui/useMutation";
 import {
   buildReturnLines,
   canSettleRefund,
+  estimateReturn,
   requiresRestockLocation,
   submitCreateReturn,
   validateReturnDraft,
   type ReturnDisposition,
   type ReturnLineSelection,
 } from "./create";
-import { dispositionLabel, refundMethodLabel, refundStatusLabel } from "./refund";
+import { dispositionLabel, refundMethodsLabel, refundStatusLabel } from "./refund";
 import { describeReturnWriteError } from "./write-errors";
 
 export interface CreateReturnScreenProps {
@@ -156,7 +157,6 @@ function CreateReturnForm({
 }) {
   const { t } = useI18n();
   const [selection, setSelection] = useState<ReturnLineSelection>({});
-  const [restockLocationId, setRestockLocationId] = useState<string | null>(null);
   const [review, setReview] = useState(false);
 
   const mutation = useMutation(
@@ -179,10 +179,22 @@ function CreateReturnForm({
     [context.access.inventory.write.locations],
   );
 
+  // Same as the till: goods go back on sale unless someone says otherwise, into the first place this
+  // person may receive into.
+  const [restockLocationId, setRestockLocationId] = useState<string | null>(
+    restockLocationOptions[0]?.value ?? null,
+  );
+  const defaultDisposition: ReturnDisposition =
+    restockLocationOptions.length > 0 ? "restock" : "non_restock";
+
   const lines = useMemo(() => buildReturnLines(eligibility, selection), [eligibility, selection]);
   const restock = requiresRestockLocation(lines);
   const problem = validateReturnDraft({ eligibility, lines, restockLocationId });
   const valid = problem === null;
+  const estimate = useMemo(
+    () => estimateReturn(order, eligibility, lines),
+    [order, eligibility, lines],
+  );
 
   function updateLine(orderLineId: string, change: Partial<ReturnLineSelection[string]>) {
     setReview(false);
@@ -198,7 +210,7 @@ function CreateReturnForm({
       if (checked) {
         return {
           ...current,
-          [orderLineId]: { quantity: "1", reason: "", disposition: "non_restock" },
+          [orderLineId]: { quantity: "1", reason: "", disposition: defaultDisposition },
         };
       }
       const next = { ...current };
@@ -244,7 +256,7 @@ function CreateReturnForm({
               label={refundStatusLabel(created.refund.status)}
               testID="create-return-refund-status"
             />
-            <Badge label={refundMethodLabel(created.refund.method)} />
+            <Badge label={refundMethodsLabel(created)} />
           </View>
           {canSettleRefund(created.refund) ? (
             <Notice tone="info" message={t("createReturn.settlePendingNote")} />
@@ -290,6 +302,10 @@ function CreateReturnForm({
           onPress={onReloadEligibility}
         />
       </Surface>
+
+      {eligibility.approvalRequired ? (
+        <Notice tone="warning" message={t("createReturn.needsApproval")} />
+      ) : null}
 
       {!eligibility.eligible ? (
         <Notice
@@ -369,8 +385,8 @@ function CreateReturnForm({
                       <SelectField
                         label={t("createReturn.disposition")}
                         options={[
-                          { value: "non_restock", label: dispositionLabel("non_restock") },
                           { value: "restock", label: dispositionLabel("restock") },
+                          { value: "non_restock", label: dispositionLabel("non_restock") },
                         ]}
                         selected={selected.disposition}
                         onSelect={(value) =>
@@ -440,6 +456,22 @@ function CreateReturnForm({
                 )
               }
             />
+          ) : null}
+
+          {lines.length > 0 ? (
+            <Surface testID="create-return-estimate">
+              <InfoRow
+                label={t("createReturn.refundAbout")}
+                value={formatMoneyMinor(estimate.refundMinor, eligibility.currency)}
+              />
+              {estimate.offDebtMinor > 0 ? (
+                <InfoRow
+                  label={t("createReturn.offDebt")}
+                  value={formatMoneyMinor(estimate.offDebtMinor, eligibility.currency)}
+                />
+              ) : null}
+              {estimate.discounted ? <Body>{t("createReturn.discountShare")}</Body> : null}
+            </Surface>
           ) : null}
 
           {!review ? (

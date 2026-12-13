@@ -1,6 +1,8 @@
 import type {
+  ActivityReportResponse,
   CashShiftReportResponse,
   DailySalesReportResponse,
+  ExpenseListResponse,
   InventoryReportItem,
   ProductReportItem,
   ReportPeriod,
@@ -12,7 +14,7 @@ import type {
 
 import { t } from "../i18n";
 import { formatDate } from "../i18n/format-date";
-import { reportPeriodQuery, setBusinessDayStartHour } from "./date-range";
+import { previousReportRange, reportPeriodQuery, setBusinessDayStartHour } from "./date-range";
 import type {
   CurrencySalesGroup,
   DashboardReport,
@@ -44,7 +46,8 @@ const adapterCache = new WeakMap<TenantCommerceClient, ReportingAdapter>();
 
 /** The only reporting transport boundary screens consume. */
 export interface ReportingAdapter {
-  getDashboard(query: ReportQuery): Promise<DashboardReport>;
+  /** `previous` asks for the period just before `range` (today → yesterday). */
+  getDashboard(query: ReportQuery & { previous?: boolean }): Promise<DashboardReport>;
   getSales(query: ReportQuery, view: SalesReportView): Promise<SalesReport>;
   getProductSales(
     query: PagedReportQuery,
@@ -60,6 +63,12 @@ export interface ReportingAdapter {
   getDailySales(query: ReportQuery): Promise<DailySalesReportResponse>;
   /** SDK 0.69: every till shift started in the period, with expected vs counted cash. */
   getCashShifts(query: ReportQuery): Promise<CashShiftReportResponse>;
+  /** SDK 0.79: rent, electricity and the shop's other running costs. */
+  getExpenses(query: ReportQuery): Promise<ExpenseListResponse>;
+  /** SDK 0.79: what happened to money, stock, prices, settings and people, newest first. */
+  getActivity(
+    query: ReportQuery & { attention?: boolean; cursor?: string },
+  ): Promise<ActivityReportResponse>;
   exportReport(query: ReportExportRequest): Promise<ReportExportDocument>;
 }
 
@@ -71,13 +80,14 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
     .then(() => client.getBusinessSettings())
     .then((settings) => setBusinessDayStartHour(settings.businessDayStartHour ?? 0))
     .catch(() => undefined);
-  const periodOf = async (range: ReportQuery["range"]) => {
+  // Both periods are worked out only once the hour is known: before it, "yesterday" could be today.
+  const periodOf = async (range: ReportQuery["range"], previous = false) => {
     await businessDay;
-    return reportPeriodQuery(range);
+    return reportPeriodQuery(previous ? previousReportRange(range) : range);
   };
   const adapter: ReportingAdapter = {
     async getDashboard(query) {
-      const period = await periodOf(query.range);
+      const period = await periodOf(query.range, query.previous);
       // The overview and payroll are extras: the dashboard still loads if either is unavailable.
       const insightsRequest = Promise.resolve()
         .then(() => client.getInsightsReport(period))
@@ -85,7 +95,10 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
       const payrollRequest = Promise.resolve()
         .then(() => client.getPayrollReport({ from: period.startDate, to: period.endDate }))
         .catch(() => null);
-      const [summary, trend, channels, brands, products, noSales, insights, payroll] =
+      const expensesRequest = Promise.resolve()
+        .then(() => client.listExpenses(period))
+        .catch(() => null);
+      const [summary, trend, channels, brands, products, noSales, insights, payroll, expenses] =
         await Promise.all([
           client.getReportSummary(period),
           client.getSalesReport({ ...period, view: "trend", bucket: "day" }),
@@ -106,6 +119,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
           }),
           insightsRequest,
           payrollRequest,
+          expensesRequest,
         ]);
 
       const currencies = new Set<string>();
@@ -120,6 +134,7 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
         meta: mapMeta(summary.period),
         insights,
         payrollNetMinor: payroll ? payroll.totals.netPayMinor : null,
+        expensesMinor: expenses ? expenses.totalMinor : null,
         currencies: [...currencies].sort().map((currency) => {
           const sales = summary.salesByCurrency.find((row) => row.currency === currency);
           const returns = summary.returns.byCurrency.find((row) => row.currency === currency);
@@ -132,6 +147,8 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
               grossMinor: sales?.grossSalesMinor ?? 0,
               discountMinor: sales?.discountsMinor ?? 0,
               netMinor: sales?.netSalesMinor ?? 0,
+              afterReturnsMinor:
+                (sales?.netSalesMinor ?? 0) - (returns?.acceptedReturnedValueMinor ?? 0),
               orders: sales?.orderCount ?? 0,
               averageOrderValueMinor: sales?.averageOrderValueMinor ?? null,
             },
@@ -305,6 +322,19 @@ export function resolveReportingAdapter(client: TenantCommerceClient): Reporting
 
     async getCashShifts(query) {
       return client.getCashShiftReport(await periodOf(query.range));
+    },
+
+    async getExpenses(query) {
+      return client.listExpenses(await periodOf(query.range));
+    },
+
+    async getActivity(query) {
+      return client.getActivityReport({
+        ...(await periodOf(query.range)),
+        limit: PAGE_SIZE,
+        ...(query.attention ? { attention: true } : {}),
+        ...(query.cursor ? { cursor: query.cursor } : {}),
+      });
     },
 
     async getProfitability(query) {

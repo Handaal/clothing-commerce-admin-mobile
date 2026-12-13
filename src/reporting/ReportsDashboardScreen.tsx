@@ -13,7 +13,7 @@ import { createThemedStyles } from "../ui/useTheme";
 import { useAsync } from "../ui/useAsync";
 import { PressableScale } from "../ui/PressableScale";
 import type { ReportingAdapter } from "./adapter";
-import { DEFAULT_REPORT_RANGE, previousReportRange } from "./date-range";
+import { DEFAULT_REPORT_RANGE } from "./date-range";
 import { InsightsOverview } from "./InsightsOverview";
 import { fillDailyTrend } from "./trend-fill";
 import type { CurrencySalesGroup, DashboardReport, ReportDateRange } from "./model";
@@ -40,7 +40,9 @@ export interface ReportsDashboardScreenProps {
       | "lifecycle"
       | "returns"
       | "promotions"
-      | "suppliers",
+      | "suppliers"
+      | "expenses"
+      | "activity",
   ) => void;
   onBack: () => void;
 }
@@ -71,7 +73,7 @@ function DashboardContent({
   const { state, reload } = useAsync(load, { live: true });
   // The same-length period just before, for the up/down chips. Optional: it never blocks the report.
   const loadPrevious = useCallback(
-    () => adapter.getDashboard({ range: previousReportRange(range) }).catch(() => null),
+    () => adapter.getDashboard({ range, previous: true }).catch(() => null),
     [adapter, range],
   );
   const previous = useAsync(loadPrevious, { live: true });
@@ -118,6 +120,8 @@ const REPORT_TILES: readonly { key: ReportKey; nameKey: MessageKey; icon: AppIco
   { key: "returns", nameKey: "reportName.returns", icon: "keyboard-return" },
   { key: "promotions", nameKey: "reportName.promotions", icon: "ticket-percent-outline" },
   { key: "suppliers", nameKey: "reportName.suppliers", icon: "truck-outline" },
+  { key: "expenses", nameKey: "expenses.title", icon: "cash-minus" },
+  { key: "activity", nameKey: "activity.title", icon: "history" },
 ];
 
 function DashboardData({
@@ -147,7 +151,11 @@ function DashboardData({
     <View style={styles.stack}>
       <ReportMetaBlock meta={data.meta} />
       {data.insights ? (
-        <InsightsOverview data={data.insights} payrollNetMinor={data.payrollNetMinor} />
+        <InsightsOverview
+          data={data.insights}
+          payrollNetMinor={data.payrollNetMinor}
+          expensesMinor={data.expensesMinor ?? null}
+        />
       ) : null}
       <CurrencySelector
         currencies={data.currencies.map((group) => group.currency)}
@@ -300,9 +308,19 @@ function CurrencyDashboard({
         <KpiTile
           testID={`kpi-net-${group.currency}`}
           icon="cash-register"
-          label={t("reportDash.net")}
-          value={money(group.sales.netMinor)}
-          trailing={chip(group.sales.netMinor, previous?.sales.netMinor)}
+          label={t("reportDash.netAfterReturns")}
+          value={money(group.sales.afterReturnsMinor ?? group.sales.netMinor)}
+          detail={
+            group.returns.acceptedReturnedMinor > 0
+              ? t("reportDash.returnedShort", {
+                  amount: money(group.returns.acceptedReturnedMinor),
+                })
+              : undefined
+          }
+          trailing={chip(
+            group.sales.afterReturnsMinor ?? group.sales.netMinor,
+            previous?.sales.afterReturnsMinor ?? previous?.sales.netMinor,
+          )}
         />
         <KpiTile
           icon="receipt-text-outline"

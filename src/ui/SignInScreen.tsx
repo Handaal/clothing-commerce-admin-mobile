@@ -1,8 +1,8 @@
 import { AccountPasswordSchema, ApiHttpError } from "@shifted/clothing-commerce-sdk";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { biometricNameKey, useAppLock } from "../auth/AppLock";
+import { biometricIcon, biometricNameKey, useAppLock } from "../auth/AppLock";
 import {
   confirmWithBiometrics,
   forgetBiometricSignIn,
@@ -165,6 +165,18 @@ export function SignInScreen({
   };
   const [quickNotice, setQuickNotice] = useState<string | null>(null);
 
+  // Opening the app signed out: ask for Face ID by itself, unless the person is already typing.
+  const askByItself = useEffectEvent(() => {
+    lock.autoSignInUsed();
+    if (!recovering && !username && !password) void quickSignIn();
+  });
+  const shouldAsk = quickUser !== null && lock.autoSignIn;
+  useEffect(() => {
+    if (!shouldAsk) return;
+    const timer = setTimeout(() => askByItself(), 0);
+    return () => clearTimeout(timer);
+  }, [shouldAsk]);
+
   function switchTo(next: typeof mode) {
     setMode(next);
     setNotice(null);
@@ -183,7 +195,7 @@ export function SignInScreen({
       {quickUser && !recovering ? (
         <PrimaryButton
           testID="sign-in-biometric"
-          icon={lock.support.kind === "fingerprint" ? "fingerprint" : "face-recognition"}
+          icon={biometricIcon(lock.support.kind)}
           label={`${t("lock.signInWith", { method })} · ${t("lock.signInAs", { username: quickUser })}`}
           onPress={() => void quickSignIn()}
           disabled={busy}

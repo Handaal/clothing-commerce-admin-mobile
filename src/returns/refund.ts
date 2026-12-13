@@ -3,7 +3,7 @@ import type { Refund, ReturnDetailResponse } from "@shifted/clothing-commerce-sd
 import { t } from "../i18n";
 
 export type RefundStatus = Refund["status"]; // "pending" | "succeeded" | "failed"
-export type RefundMethod = Refund["method"]; // "cash" | "cash_on_delivery" | "electronic"
+export type RefundMethod = Refund["method"];
 export type ReturnDisposition = ReturnDetailResponse["lines"][number]["disposition"]; // restock | non_restock
 export type ReturnChannel = ReturnDetailResponse["channel"]; // "pos" | "online"
 export type ReturnSource = ReturnDetailResponse["source"]; // "admin-mobile" | "pos" | "management"
@@ -48,7 +48,25 @@ export function refundMethodLabel(method: RefundMethod): string {
       return t("payMethod.cod");
     case "electronic":
       return t("payMethod.electronic");
+    case "card":
+      return t("insights.method.card");
+    case "instapay":
+      return t("insights.method.instapay");
+    case "wallet":
+      return t("insights.method.wallet");
   }
+}
+
+/** The refund by payment it goes back to (one entry when the sale was paid one way). */
+export function refundParts(value: ReturnDetailResponse): Refund[] {
+  return value.refunds ?? [value.refund];
+}
+
+/** Every method the refund goes back through, e.g. "Cash + InstaPay". */
+export function refundMethodsLabel(value: ReturnDetailResponse): string {
+  return refundParts(value)
+    .map((part) => refundMethodLabel(part.method))
+    .join(" + ");
 }
 
 /**

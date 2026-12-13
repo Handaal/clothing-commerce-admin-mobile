@@ -73,6 +73,7 @@ function renderToday(
       onOpenCustomersOverdue={() => open("overdue")}
       onOpenReturnRequests={() => open("returns")}
       onOpenSyncConflicts={() => open("conflicts")}
+      onOpenDrawer={() => open("drawer")}
     />,
   );
 }
@@ -133,6 +134,7 @@ describe("HomeToday", () => {
         onOpenCustomersOverdue={() => undefined}
         onOpenReturnRequests={() => undefined}
         onOpenSyncConflicts={() => undefined}
+        onOpenDrawer={() => undefined}
       />,
     );
     await waitFor(() => expect(withArchived.listProducts).toHaveBeenCalled());

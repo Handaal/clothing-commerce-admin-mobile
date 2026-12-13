@@ -216,6 +216,7 @@ function ReadyScreen({ tenantId, context }: { tenantId: string; context: MeConte
             onOpenCustomersOverdue={() => router.push("/customers?view=overdue")}
             onOpenReturnRequests={() => router.push("/storefront-returns")}
             onOpenSyncConflicts={() => router.push("/sync-conflicts")}
+            onOpenDrawer={() => router.push("/reports/drawer")}
           />
 
           {/* 2. The 7-day picture */}

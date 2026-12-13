@@ -1,4 +1,5 @@
 import type {
+  OrderDetailResponse,
   ReturnDetailResponse,
   ReturnEligibilityResponse,
   TenantCommerceClient,
@@ -117,6 +118,33 @@ export function validateReturnDraft(args: {
   }
 
   return null;
+}
+
+/**
+ * What the customer will get back, to show before confirming. A guide only: each line's share of what was
+ * really paid (discounts are spread over the whole order), capped by what is left to refund. The server
+ * works out the exact amount when the return is accepted. What is still owed on the sale comes off first.
+ */
+export function estimateReturn(
+  order: OrderDetailResponse,
+  eligibility: ReturnEligibilityResponse,
+  lines: readonly BuiltReturnLine[],
+): { refundMinor: number; offDebtMinor: number; discounted: boolean } {
+  const full = lines.reduce((sum, line) => {
+    const eligible = eligibility.lines.find((item) => item.orderLineId === line.orderLineId);
+    return (
+      sum + (eligible?.unitPriceMinor ?? 0) * (Number.isFinite(line.quantity) ? line.quantity : 0)
+    );
+  }, 0);
+  const gross = order.lines.reduce((sum, line) => sum + line.lineTotalMinor, 0);
+  const paid = order.header.totalMinor - (order.commerce?.deliveryFeeMinor ?? 0);
+  const value = Math.round(full * (gross > 0 ? Math.min(1, paid / gross) : 1));
+  const offDebtMinor = Math.min(value, eligibility.debt?.owedMinor ?? 0);
+  return {
+    refundMinor: Math.max(0, Math.min(value, eligibility.maxRefundableMinor) - offDebtMinor),
+    offDebtMinor,
+    discounted: value < full,
+  };
 }
 
 export interface CreateReturnArgs {

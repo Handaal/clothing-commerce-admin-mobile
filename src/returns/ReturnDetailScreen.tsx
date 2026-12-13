@@ -30,6 +30,8 @@ import { canSettleRefund, submitSettleRefund } from "./create";
 import {
   dispositionLabel,
   refundMethodLabel,
+  refundMethodsLabel,
+  refundParts,
   refundStatusDetail,
   refundStatusLabel,
   returnChannelLabel,
@@ -129,6 +131,7 @@ function ReturnDetail({
   generateKey: IdempotencyKeyFactory;
 }) {
   const { refund } = data;
+  const parts = refundParts(data);
   const { t } = useI18n();
 
   return (
@@ -160,11 +163,22 @@ function ReturnDetail({
         <Badge label={refundStatusLabel(refund.status)} testID="return-refund-status" />
       </View>
       <Body>{refundStatusDetail(refund.status)}</Body>
-      <InfoRow label={t("returnDetail.method")} value={refundMethodLabel(refund.method)} />
+      <InfoRow label={t("returnDetail.method")} value={refundMethodsLabel(data)} />
       <InfoRow
         label={t("returnDetail.amount")}
         value={formatMoneyMinor(refund.amountMinor, refund.currency)}
       />
+      {/* A sale paid several ways gets its money back the same way: say how much goes where. */}
+      {parts.length > 1
+        ? parts.map((part, index) => (
+            <InfoRow
+              key={part.id}
+              testID={`return-refund-part-${index}`}
+              label={refundMethodLabel(part.method)}
+              value={formatMoneyMinor(part.amountMinor, part.currency)}
+            />
+          ))
+        : null}
       {refund.settlementReference ? (
         <InfoRow label={t("returnDetail.settlementRef")} value={refund.settlementReference} />
       ) : null}

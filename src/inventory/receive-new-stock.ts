@@ -54,6 +54,8 @@ export interface NewStockPlan {
   costMinor: number | null;
   inventoryLocationId: string;
   variants: NewStockVariant[];
+  /** One colour for every size of this item, as on the till; blank when it has none. */
+  colour?: string;
   /** The most specific category chosen (the subcategory when one is picked). */
   categoryId: string | null;
   publish: boolean;
@@ -124,8 +126,10 @@ export function buildVariants(
   styleCode: string,
   sizes: readonly { size: string; quantity: number }[],
   standardQuantity: number,
+  colour = "",
 ): NewStockVariant[] {
-  const base = skuToken(styleCode) || skuToken(name) || "ITEM";
+  const named = colour.trim() ? `-${skuToken(colour) || "COLOUR"}` : "";
+  const base = `${skuToken(styleCode) || skuToken(name) || "ITEM"}${named}`;
   if (sizes.length === 0)
     return [{ label: null, sku: base, quantity: Math.max(0, standardQuantity) }];
   return sizes.map(({ size, quantity }) => ({
@@ -195,6 +199,7 @@ export async function runReceiveNewStock(args: {
     progress.activated = true;
   }
 
+  const colour = plan.colour?.trim() ?? "";
   // 2. Each size: variant → price → cost → opening stock.
   for (const variant of plan.variants) {
     const done = (progress.variants[variant.sku] ??= {});
@@ -207,8 +212,14 @@ export async function runReceiveNewStock(args: {
           // Each size MUST carry its option value: a variant without options gets the product's single
           // "default" option signature, so the second size would collide with the first (the API's
           // per-product unique option signature) and the whole add would fail. Same as the POS.
-          ...(variant.label
-            ? { displayName: variant.label, options: [{ name: "Size", value: variant.label }] }
+          ...(variant.label || colour
+            ? {
+                displayName: [variant.label, colour].filter(Boolean).join(" / "),
+                options: [
+                  ...(variant.label ? [{ name: "Size", value: variant.label }] : []),
+                  ...(colour ? [{ name: "Colour", value: colour }] : []),
+                ],
+              }
             : {}),
         }),
       );

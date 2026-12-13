@@ -5,7 +5,6 @@ import { StyleSheet, Text, View } from "react-native";
 import { directionalIcon, useI18n } from "../i18n";
 import { formatMoneyMinor } from "../products/display";
 import type { ReportingAdapter } from "../reporting/adapter";
-import { previousReportRange } from "../reporting/date-range";
 import { SectionHeading, webLift } from "../ui/components";
 import { ZeeLoader } from "../ui/ZeeLoader";
 import { AppIcon, type AppIconName } from "../ui/Icon";
@@ -46,6 +45,8 @@ export interface HomeTodayProps {
   onOpenCustomersOverdue: () => void;
   onOpenReturnRequests: () => void;
   onOpenSyncConflicts: () => void;
+  /** The cash drawer report, when a drawer did not match. */
+  onOpenDrawer: () => void;
 }
 
 /**
@@ -64,6 +65,7 @@ export function HomeToday({
   onOpenCustomersOverdue,
   onOpenReturnRequests,
   onOpenSyncConflicts,
+  onOpenDrawer,
 }: HomeTodayProps) {
   const { styles } = useStyles();
   const { t } = useI18n();
@@ -78,7 +80,7 @@ export function HomeToday({
     const [today, yesterday] = await Promise.all([
       cachedRead(adapter, "dashboard-today", () => adapter.getDashboard({ range: todayRange })),
       cachedRead(adapter, "dashboard-yesterday", () =>
-        adapter.getDashboard({ range: previousReportRange(todayRange) }).catch(() => null),
+        adapter.getDashboard({ range: todayRange, previous: true }).catch(() => null),
       ),
     ]);
     return { today, yesterday };
@@ -119,6 +121,20 @@ export function HomeToday({
     () => (access.syncConflicts ? loadOpenSyncConflictCount(client) : Promise.resolve(0)),
     [client, access.syncConflicts, refreshKey],
   );
+  // Drawers counted in the last two days that did not match what should have been in them.
+  const loadDrawers = useCallback(async () => {
+    if (!adapter) return [];
+    const since = Date.now() - 48 * 60 * 60 * 1000;
+    const report = await cachedRead(adapter, "drawers-7-days", () =>
+      adapter.getCashShifts({ range: { preset: "7-days" } }),
+    );
+    return report.shifts.filter(
+      (shift) =>
+        (shift.differenceMinor ?? 0) !== 0 &&
+        shift.closedAt !== null &&
+        Date.parse(shift.closedAt) >= since,
+    );
+  }, [adapter, refreshKey]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
   const sales = useAsync(loadSales, { live: true });
@@ -127,6 +143,7 @@ export function HomeToday({
   const owed = useAsync(loadOwed, { live: true });
   const returns = useAsync(loadReturns, { live: true });
   const conflicts = useAsync(loadConflicts, { live: true });
+  const drawers = useAsync(loadDrawers, { live: true });
 
   const salesData = sales.state.status === "success" ? sales.state.data : null;
   const primary = salesData?.today.currencies[0] ?? null;
@@ -136,6 +153,22 @@ export function HomeToday({
     salesData?.yesterday?.currencies.find((group) => group.currency === currency)?.sales ?? null;
 
   const alerts: { id: string; icon: AppIconName; label: string; onPress: () => void }[] = [];
+  if (drawers.state.status === "success" && drawers.state.data.length > 0) {
+    const first = drawers.state.data[0]!;
+    const difference = first.differenceMinor ?? 0;
+    alerts.push({
+      id: "drawer",
+      icon: "cash-register",
+      label:
+        drawers.state.data.length === 1
+          ? t(difference < 0 ? "today.drawerShort" : "today.drawerOver", {
+              amount: formatMoneyMinor(Math.abs(difference), first.currency),
+              name: first.cashierName ?? first.openedByName ?? first.registerName,
+            })
+          : t("today.drawersOff", { count: drawers.state.data.length }),
+      onPress: onOpenDrawer,
+    });
+  }
   if (returns.state.status === "success" && returns.state.data > 0) {
     alerts.push({
       id: "returns",
@@ -172,18 +205,22 @@ export function HomeToday({
               testID="today-sales"
               icon="cash-register"
               label={t("today.salesToday")}
-              value={formatMoneyMinor(today?.netMinor ?? 0, currency)}
+              value={formatMoneyMinor(today?.afterReturnsMinor ?? today?.netMinor ?? 0, currency)}
               detail={
-                today && today.orders > 0
-                  ? t("today.ordersCount", { count: today.orders })
-                  : t("today.noSalesYet")
+                primary && primary.returns.acceptedReturnedMinor > 0
+                  ? t("today.afterReturns", {
+                      amount: formatMoneyMinor(primary.returns.acceptedReturnedMinor, currency),
+                    })
+                  : today && today.orders > 0
+                    ? t("today.ordersCount", { count: today.orders })
+                    : t("today.noSalesYet")
               }
               trailing={
                 today && yesterday ? (
                   <ChangeChip
                     testID="today-sales-change"
-                    current={today.netMinor}
-                    previous={yesterday.netMinor}
+                    current={today.afterReturnsMinor ?? today.netMinor}
+                    previous={yesterday.afterReturnsMinor ?? yesterday.netMinor}
                   />
                 ) : undefined
               }

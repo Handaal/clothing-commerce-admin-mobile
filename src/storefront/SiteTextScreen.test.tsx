@@ -113,6 +113,28 @@ describe("SiteTextScreen", () => {
     expect(update.mock.calls[0]![0].siteText).toMatchObject({ arabicWebsite: true });
   });
 
+  it("edits a promise box's text and hides a box, and showing it again is no change (SDK 0.77)", async () => {
+    const { client, update } = fakeClient();
+    renderScreen(client);
+    const toggle = await screen.findByTestId("site-text-box-returns-shown");
+    expect((input("site-text-trustDeliveryTitle") as HTMLInputElement).placeholder).toContain(
+      "{freeDeliveryOver}",
+    );
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("site-text-save").getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(toggle);
+    fireEvent.change(input("site-text-trustCodTitle") as HTMLInputElement, {
+      target: { value: "Pay at your door" },
+    });
+    fireEvent.click(screen.getByTestId("site-text-save"));
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0]![0].siteText).toMatchObject({
+      trustCodTitle: "Pay at your door",
+      hiddenBoxes: ["returns"],
+    });
+  });
+
   it("blocks saving and explains invalid values", async () => {
     const { client, update } = fakeClient();
     renderScreen(client);

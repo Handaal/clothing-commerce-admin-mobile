@@ -1,5 +1,6 @@
 import {
   orderConfirmationMessage,
+  orderDeliveredMessage,
   orderShippedMessage,
   smsLink,
   whatsAppLink,
@@ -18,10 +19,10 @@ export interface ConfirmationLinks {
   phone: string;
 }
 
-/** The brand the customer bought from, else the business name. */
+/** The shop's own name, as its receipts and website show it; the brand only when the shop has none. */
 export function storeNameFor(context: MeContextResponse | null, brandId: string): string {
   const brand = context?.access.catalog.brands.find((candidate) => candidate.id === brandId);
-  return brand?.name ?? context?.tenant.name ?? "";
+  return context?.tenant.name || brand?.name || "";
 }
 
 /**
@@ -41,12 +42,22 @@ export function confirmationLinks(
   // preparing it" would be wrong, so the customer gets the "on its way" message instead.
   if (detail.header.status === "cancelled") return null;
   const shipped = detail.fulfillmentProgress.status === "fulfilled";
-  const text = (shipped ? orderShippedMessage : orderConfirmationMessage)({
+
+  // Delivered and paid: a thank-you, never another "have the money ready".
+  const delivered = shipped && detail.commerce?.payment?.status === "captured";
+  const compose = delivered
+    ? orderDeliveredMessage
+    : shipped
+      ? orderShippedMessage
+      : orderConfirmationMessage;
+  const text = compose({
     storeName: options.storeName || "our store",
     orderReference: detail.header.orderNumber,
     customerName: customer?.name ?? detail.commerce?.delivery?.recipientName ?? null,
     totalLabel: formatMoneyMinor(detail.header.totalMinor, detail.header.currency),
     deliveryCity: detail.commerce?.delivery?.city ?? null,
+    courierName: detail.commerce?.shipment?.courierName ?? null,
+    trackingNumber: detail.commerce?.shipment?.trackingNumber ?? null,
     trackingUrl: options.storefrontUrl
       ? `${options.storefrontUrl}/track?order=${encodeURIComponent(detail.header.orderNumber)}`
       : null,

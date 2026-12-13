@@ -117,7 +117,14 @@ export function ManagementShell({ children }: { children: ReactNode }) {
         badge: id === "orders" ? badges.orders : id === "inventory" ? badges.inventory : undefined,
       };
     }),
-    { id: "more", label: t("nav.more"), icon: "dots-grid", route: "/more", available: true },
+    {
+      id: "more",
+      label: t("nav.more"),
+      icon: "dots-grid",
+      route: "/more",
+      available: true,
+      badge: badges.more,
+    },
   ];
   const selected = activeSectionForPath(pathname);
 

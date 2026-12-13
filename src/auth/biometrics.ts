@@ -1,6 +1,7 @@
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 /**
  * Face ID / fingerprint for Admin Mobile.
@@ -13,7 +14,7 @@ import { Platform } from "react-native";
  *
  * In Expo Go on an iPhone the system shows the passcode instead of Face ID: Apple only allows Face ID
  * in an app that carries its own Face ID permission text, which the installable build does
- * (`app.json` → expo-local-authentication plugin).
+ * (`app.json` → expo-local-authentication plugin). There the app says "passcode", not "Face ID".
  */
 
 export type BiometricKind = "face" | "fingerprint" | "iris" | "passcode";
@@ -33,6 +34,10 @@ const LOCK_KEY = "admin-mobile.biometric-lock";
 const SIGN_IN_KEY = "admin-mobile.biometric-sign-in";
 const OFFERED_KEY = "admin-mobile.biometric-offered";
 const DEVICE_ONLY = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+
+/** Expo Go has no Face ID permission text, so iOS will only ever ask for the passcode there. */
+const faceIdBlocked = () =>
+  Platform.OS === "ios" && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 const onPhone = () => Platform.OS === "ios" || Platform.OS === "android";
 
@@ -57,7 +62,9 @@ export async function biometricSupport(): Promise<BiometricSupport> {
       const kind: BiometricKind =
         hardware && enrolled
           ? types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION)
-            ? "face"
+            ? faceIdBlocked()
+              ? "passcode"
+              : "face"
             : types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT)
               ? "fingerprint"
               : types.includes(LocalAuthentication.AuthenticationType.IRIS)
@@ -70,10 +77,36 @@ export async function biometricSupport(): Promise<BiometricSupport> {
   );
 }
 
-/** Asks for Face ID (falling back to the phone's passcode). True only when the person passed. */
-export async function confirmWithBiometrics(prompt: string, cancelLabel: string): Promise<boolean> {
-  if (!onPhone()) return false;
+/** iOS cancels a Face ID prompt shown while the app is still opening, so wait until it is in front. */
+function appInFront(): Promise<void> {
+  if (AppState.currentState === "active") return Promise.resolve();
+  return new Promise((resolve) => {
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active") return;
+      subscription.remove();
+      resolve();
+    });
+  });
+}
+
+let asking: Promise<boolean> | null = null;
+
+/**
+ * Asks for Face ID (falling back to the phone's passcode). True only when the person passed.
+ * Only one prompt is ever open: asking again while it is up waits for that same answer, because a
+ * second system prompt cancels the first.
+ */
+export function confirmWithBiometrics(prompt: string, cancelLabel: string): Promise<boolean> {
+  if (!onPhone()) return Promise.resolve(false);
+  asking ??= askOnce(prompt, cancelLabel).finally(() => {
+    asking = null;
+  });
+  return asking;
+}
+
+function askOnce(prompt: string, cancelLabel: string): Promise<boolean> {
   return quietly(async () => {
+    await appInFront();
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage: prompt,
       cancelLabel,

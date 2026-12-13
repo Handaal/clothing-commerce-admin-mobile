@@ -44,7 +44,7 @@ import {
   type PayrollSettings,
 } from "./model";
 import { StaffMemberField } from "../staff/StaffMemberField";
-import { DateRangeField } from "../ui/DatePicker";
+import { DateField, DateRangeField } from "../ui/DatePicker";
 import { formatDate, formatDateTime, formatDateTimeOr } from "../i18n/format-date";
 
 export interface PayrollScreenProps {
@@ -163,8 +163,14 @@ function PayrollReport({
                 />
                 <InfoRow
                   label={t("payroll.base")}
-                  value={formatMoneyMinor(row.baseSalaryMinor, row.currency)}
+                  value={formatMoneyMinor(row.basePayMinor ?? row.baseSalaryMinor, row.currency)}
                 />
+                {row.basePayMinor !== undefined && row.basePayMinor !== row.baseSalaryMinor ? (
+                  <InfoRow
+                    label={t("payroll.monthly")}
+                    value={formatMoneyMinor(row.baseSalaryMinor, row.currency)}
+                  />
+                ) : null}
                 <InfoRow
                   label={t("payroll.bonus")}
                   value={formatMoneyMinor(row.bonusMinor, row.currency)}
@@ -568,6 +574,7 @@ function CompensationForm({
   const [base, setBase] = useState("");
   const [overtimeRate, setOvertimeRate] = useState("");
   const [normalHours, setNormalHours] = useState("");
+  const [employedFrom, setEmployedFrom] = useState("");
   // Compensation currency is locked to the single operating currency; the field below is read-only.
   const [currency, setCurrency] = useState(OPERATING_CURRENCY);
   const [busy, setBusy] = useState(false);
@@ -593,12 +600,14 @@ function CompensationForm({
         overtimeRateMinor: otParsed.amountMinor,
         normalHours: hoursParsed.hours,
         currency: currency.trim().toUpperCase(),
+        ...(employedFrom ? { employedFrom } : {}),
       });
       toast.success(t("payroll.compSavedToast"));
       setMembershipId("");
       setBase("");
       setOvertimeRate("");
       setNormalHours("");
+      setEmployedFrom("");
       setCurrency(OPERATING_CURRENCY);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("payroll.compFailed"));
@@ -638,6 +647,14 @@ function CompensationForm({
           onChangeText={setNormalHours}
           testID="payroll-comp-hours"
         />
+        <DateField
+          label={t("payroll.paidFrom")}
+          value={employedFrom}
+          onChange={setEmployedFrom}
+          clearable
+          testID="payroll-comp-from"
+        />
+        <Body>{t("payroll.paidFromHint")}</Body>
         <InfoRow label={t("payroll.currency")} value={currency} testID="payroll-comp-currency" />
         {formError ? <Body>{formError}</Body> : null}
         <PrimaryButton

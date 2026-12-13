@@ -66,11 +66,30 @@ describe("order confirmation links", () => {
     expect(confirmationLinks(cancelled, { storeName: "Zee", language: "en" })).toBeNull();
   });
 
+  it("thanks a customer whose parcel is delivered and paid, and names the courier before that", () => {
+    const shipped = (status: string) =>
+      ({
+        ...detail("+201001234567"),
+        fulfillmentProgress: { status: "fulfilled", lines: [] },
+        commerce: {
+          ...detail("+201001234567").commerce,
+          payment: { status },
+          shipment: { courierName: "Bosta", trackingNumber: "BX-77" },
+        },
+      }) as unknown as OrderDetailResponse;
+    const onItsWay = confirmationLinks(shipped("pending"), { storeName: "Zee", language: "en" })!;
+    expect(onItsWay.text).toContain("Bosta");
+    expect(onItsWay.text).toContain("BX-77");
+    const done = confirmationLinks(shipped("captured"), { storeName: "Zee", language: "en" })!;
+    expect(done.text).not.toContain("on its way");
+    expect(done.text).not.toContain("ready");
+  });
+
   it("offers nothing without a usable phone", () => {
     expect(confirmationLinks(detail(null), { storeName: "Zee", language: "en" })).toBeNull();
   });
 
-  it("names the brand, else the business", () => {
+  it("names the shop, not one of its brands", () => {
     const context = meContext(TENANT_A);
     expect(storeNameFor(context, "unknown-brand")).toBe(context.tenant.name);
     expect(storeNameFor(null, "x")).toBe("");

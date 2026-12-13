@@ -1,4 +1,4 @@
-import type { MeContextResponse } from "@shifted/clothing-commerce-sdk";
+import type { MeContextResponse, UnstockedVariantsResponse } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -12,6 +12,7 @@ import {
   Badge,
   EmptyState,
   FilterChips,
+  FormSection,
   Notice,
   PageHeader,
   PressableRow,
@@ -22,6 +23,7 @@ import {
   type SelectOption,
   SkeletonRows,
   SummaryStrip,
+  TextButton,
 } from "../ui/components";
 import { AppIcon } from "../ui/Icon";
 import { radius, spacing, typography } from "../ui/theme";
@@ -40,6 +42,8 @@ import {
 import { itemsForScannedCode } from "./scan";
 import { StockItemSheet } from "./StockItemSheet";
 import { useInventoryJournal } from "./useInventoryJournal";
+
+type UnstockedVariant = UnstockedVariantsResponse["items"][number];
 
 export interface InventoryScreenProps {
   tenantId: string;
@@ -128,6 +132,20 @@ function StockContent({
     [canReadCatalog, client],
   );
   const statuses = useAsync<Map<string, ProductStatus>>(loadStatuses);
+  // Sizes on sale that were never received anywhere: they have no stock row, so they get their own list.
+  const receiveInto =
+    context.access.inventory.write.locations.find((l) => l.canReceive)?.id ?? null;
+  const loadUnstocked = useCallback(
+    () =>
+      canReadCatalog && receiveInto
+        ? Promise.resolve()
+            .then(() => client.listUnstockedVariants({ inventoryLocationId: receiveInto }))
+            .then((response) => response.items)
+            .catch(() => [])
+        : Promise.resolve([]),
+    [canReadCatalog, client, receiveInto],
+  );
+  const unstocked = useAsync(loadUnstocked);
   const statusOf = useCallback(
     (item: InventoryItem): ProductStatus | undefined =>
       statuses.state.status === "success" ? statuses.state.data.get(item.productId) : undefined,
@@ -137,10 +155,13 @@ function StockContent({
     (item: InventoryItem) => statusOf(item) === "archived",
     [statusOf],
   );
+  const reloadStatuses = statuses.reload;
+  const reloadUnstocked = unstocked.reload;
   const reloadAll = useCallback(() => {
     reload();
-    statuses.reload();
-  }, [reload, statuses]);
+    reloadStatuses();
+    reloadUnstocked();
+  }, [reload, reloadStatuses, reloadUnstocked]);
 
   const supplierAdapter = useMemo(
     () => (context.access.suppliers?.canRead ? resolveSupplierAdapter(client) : null),
@@ -206,6 +227,7 @@ function StockContent({
         item.productName,
         item.sku,
         item.barcode ?? "",
+        item.optionSummary ?? "",
         locationName(item.inventoryLocationId),
       ].some((v) => v.toLowerCase().includes(term));
     });
@@ -218,6 +240,12 @@ function StockContent({
   const lowItems = liveItems
     .filter((item) => item.onHand <= LOW_STOCK)
     .sort((left, right) => left.onHand - right.onHand);
+  // Never received at all: the server answers for one location, so drop sizes stocked at another.
+  const stockedVariants = new Set(items.map((item) => item.variantId));
+  const neverReceived =
+    unstocked.state.status === "success"
+      ? unstocked.state.data.filter((variant) => !stockedVariants.has(variant.variantId))
+      : [];
   const listedItems = stockView === "low" ? lowItems : visibleItems;
   // One item = one product however many sizes/colours it has; each size/colour is a SKU (one row).
   const productCount = new Set(liveItems.map((item) => item.productId)).size;
@@ -250,7 +278,9 @@ function StockContent({
                 {item.productName}
               </Text>
               <Text numberOfLines={1} style={styles.meta}>
-                {item.sku} · {locationName(item.inventoryLocationId)}
+                {[item.optionSummary, item.sku, locationName(item.inventoryLocationId)]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
             </View>
             {archived ? (
@@ -466,6 +496,25 @@ function StockContent({
         </>
       ) : null}
 
+      {neverReceived.length > 0 && stockView === "all" ? (
+        <UnstockedList
+          items={neverReceived}
+          search={search}
+          onOpen={(variant) =>
+            setSelected({
+              variantId: variant.variantId,
+              productId: variant.productId,
+              productName: variant.productName,
+              sku: variant.sku,
+              inventoryLocationId: receiveInto!,
+              onHand: 0,
+              version: 0,
+              barcode: variant.barcode,
+            } as InventoryItem)
+          }
+        />
+      ) : null}
+
       <StockItemSheet
         // Remount on every open so the sheet always starts at the action menu.
         key={selected ? `${selected.inventoryLocationId}:${selected.variantId}` : "closed"}
@@ -474,6 +523,9 @@ function StockContent({
         journal={journal}
         write={context.access.inventory.write}
         canEditDetails={context.access.catalog.canRead}
+        neverStocked={
+          selected !== null && !items.some((item) => item.variantId === selected.variantId)
+        }
         productStatus={selected ? statusOf(selected) : undefined}
         locationName={locationName}
         suppliers={supplierOptions}
@@ -484,6 +536,64 @@ function StockContent({
         onStorageUnavailable={() => setStorageFailed(true)}
       />
     </ScrollScreen>
+  );
+}
+
+const UNSTOCKED_SHOWN = 5;
+
+/** "Not received yet": tap one to receive its first pieces. */
+function UnstockedList({
+  items,
+  search,
+  onOpen,
+}: {
+  items: readonly UnstockedVariant[];
+  search: string;
+  onOpen: (variant: UnstockedVariant) => void;
+}) {
+  const { styles } = useStyles();
+  const { t } = useI18n();
+  const [all, setAll] = useState(false);
+  const term = search.trim().toLowerCase();
+  const matching = term
+    ? items.filter((item) =>
+        [item.productName, item.sku, item.barcode ?? "", item.optionSummary ?? ""].some((value) =>
+          value.toLowerCase().includes(term),
+        ),
+      )
+    : items;
+  if (matching.length === 0) return null;
+  return (
+    <FormSection
+      title={t("stock.unstockedTitle", { count: matching.length })}
+      description={t("stock.unstockedBody")}
+      icon="package-variant"
+    >
+      {(all ? matching : matching.slice(0, UNSTOCKED_SHOWN)).map((item) => (
+        <PressableRow
+          key={item.variantId}
+          density="compact"
+          testID={`unstocked-${item.variantId}`}
+          onPress={() => onOpen(item)}
+        >
+          <View style={styles.copy}>
+            <Text numberOfLines={2} style={styles.name}>
+              {item.productName}
+            </Text>
+            <Text numberOfLines={1} style={styles.meta}>
+              {[item.optionSummary, item.sku].filter(Boolean).join(" · ")}
+            </Text>
+          </View>
+        </PressableRow>
+      ))}
+      {!all && matching.length > UNSTOCKED_SHOWN ? (
+        <TextButton
+          label={t("stock.unstockedAll", { count: matching.length })}
+          testID="unstocked-show-all"
+          onPress={() => setAll(true)}
+        />
+      ) : null}
+    </FormSection>
   );
 }
 

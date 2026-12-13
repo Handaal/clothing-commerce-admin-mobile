@@ -1,5 +1,5 @@
 import { CameraView, useCameraPermissions, type BarcodeType } from "expo-camera";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -31,6 +31,9 @@ export function cleanScannedCode(raw: string): string {
   return raw.replace(/\s+/g, "").trim();
 }
 
+/** iPhone drops a sheet opened while the camera screen is still sliding away. */
+const CLOSED_AFTER_MS = 500;
+
 /**
  * Full-screen camera that reads one barcode and hands it back. Asks for camera access the first
  * time, explains how to turn it on in Settings when it was refused, and has a torch for dim shops.
@@ -46,6 +49,16 @@ export function BarcodeScannerModal({
   onScanned: (code: string) => void;
   title?: string;
 }) {
+  // The code is handed over once the camera screen is gone, so `onScanned` may open another sheet.
+  const latest = useRef(onScanned);
+  useEffect(() => {
+    latest.current = onScanned;
+  });
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const handOver = (code: string) => {
+    timer.current = setTimeout(() => latest.current(code), CLOSED_AFTER_MS);
+  };
   return (
     <Modal
       visible={visible}
@@ -54,7 +67,7 @@ export function BarcodeScannerModal({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      {visible ? <ScannerBody onClose={onClose} onScanned={onScanned} title={title} /> : null}
+      {visible ? <ScannerBody onClose={onClose} onScanned={handOver} title={title} /> : null}
     </Modal>
   );
 }

@@ -6,6 +6,7 @@ import { useI18n, type MessageKey } from "../i18n";
 import { errorHeading, formatMoneyMinor, isRetryable } from "../products/display";
 import { useSession } from "../session/SessionProvider";
 import {
+  Badge,
   ChannelBadge,
   StatusBadge,
   EmptyState,
@@ -224,18 +225,22 @@ function OrdersListContent({
               <ChannelBadge channel={order.channel} testID={`order-channel-badge-${order.id}`} />
               {/* An open online order shows how far it has shipped (To fulfil / Partly / Fulfilled),
                   which is what staff act on; cancelled and POS orders keep the order status. */}
-              <StatusBadge
-                status={
-                  awaitingConfirmation(order, order.fulfillmentStatus)
-                    ? "to_confirm"
-                    : order.channel === "online" &&
-                        order.status === "placed" &&
-                        order.fulfillmentStatus
-                      ? order.fulfillmentStatus
-                      : order.status
-                }
-                testID={`order-status-${order.id}`}
-              />
+              {order.deliveryRefused ? (
+                <Badge label={t("orderDetail.refused")} tone="warning" />
+              ) : (
+                <StatusBadge
+                  status={
+                    awaitingConfirmation(order, order.fulfillmentStatus)
+                      ? "to_confirm"
+                      : order.channel === "online" &&
+                          order.status === "placed" &&
+                          order.fulfillmentStatus
+                        ? order.fulfillmentStatus
+                        : order.status
+                  }
+                  testID={`order-status-${order.id}`}
+                />
+              )}
               <Text
                 testID={`order-channel-${order.id}`}
                 numberOfLines={1}

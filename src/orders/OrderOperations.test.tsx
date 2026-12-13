@@ -82,6 +82,7 @@ function setup(
     fulfillOrder: vi.fn().mockResolvedValue(order([3, 2])),
     cancelOrder: vi.fn().mockResolvedValue(order([0, 0], "cancelled")),
     collectOrderPayment: vi.fn().mockResolvedValue(cod(order([3, 2]), "captured")),
+    refuseDelivery: vi.fn().mockResolvedValue(order([3, 2], "cancelled")),
   },
 ) {
   const onUpdated = vi.fn();
@@ -180,6 +181,7 @@ describe("OrderOperations", () => {
         .mockResolvedValueOnce(order([3, 2])),
       cancelOrder: vi.fn(),
       collectOrderPayment: vi.fn(),
+      refuseDelivery: vi.fn(),
     };
     setup(order([0, 0]), {}, client);
     fireEvent.click(screen.getByTestId("order-fulfil"));
@@ -197,6 +199,7 @@ describe("OrderOperations", () => {
       fulfillOrder: vi.fn().mockRejectedValue(new ApiHttpError("x", 409, "OVER_FULFILLMENT", null)),
       cancelOrder: vi.fn(),
       collectOrderPayment: vi.fn(),
+      refuseDelivery: vi.fn(),
     };
     const { onReload } = setup(order([0, 0]), {}, client);
     fireEvent.click(screen.getByTestId("order-fulfil"));
@@ -286,6 +289,7 @@ describe("OrderOperations — delivered + cash collected (SDK 0.54)", () => {
       collectOrderPayment: vi
         .fn()
         .mockRejectedValue(new ApiHttpError("x", 409, "ORDER_NOT_FULLY_SHIPPED", null)),
+      refuseDelivery: vi.fn(),
     };
     setup(cod(order([3, 2])), { canCollect: true }, client);
     fireEvent.click(screen.getByTestId("order-collect"));
@@ -294,5 +298,28 @@ describe("OrderOperations — delivered + cash collected (SDK 0.54)", () => {
       "Ship every item before marking the order delivered.",
     );
     expect(screen.getByTestId("order-ops-reload")).toBeTruthy();
+  });
+
+  it("closes a shipped, unpaid order whose parcel was refused", async () => {
+    const { client, onUpdated } = setup(cod(order([3, 2]), "pending"), { canCollect: true });
+    fireEvent.click(screen.getByTestId("order-refuse"));
+    fireEvent.click(screen.getByTestId("order-refuse-restock"));
+    fireEvent.change(screen.getByTestId("order-refuse-reason"), {
+      target: { value: " No answer " },
+    });
+    fireEvent.click(screen.getByTestId("order-refuse-confirm"));
+    confirm("order-refuse-dialog");
+    await waitFor(() => expect(onUpdated).toHaveBeenCalled());
+    expect(client.refuseDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({ restock: false, reason: "No answer" }),
+    );
+  });
+
+  it("offers no refusal before shipping or once the money is in", () => {
+    setup(cod(order([0, 0]), "pending"), { canCollect: true });
+    expect(screen.queryByTestId("order-refuse")).toBeNull();
+    cleanup();
+    setup(cod(order([3, 2]), "captured"), { canCollect: true });
+    expect(screen.queryByTestId("order-refuse")).toBeNull();
   });
 });

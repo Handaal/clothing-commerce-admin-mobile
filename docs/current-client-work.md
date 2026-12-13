@@ -1,8 +1,8 @@
-# Current mobile work — December 9, 2026
+# Current mobile work — December 14, 2026
 
-This guide describes the local SDK `0.70.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
+This guide describes the SDK `0.79.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
 map; API-owned money, lifecycle, and reporting definitions remain in the API repository.
-Work through SDK 0.69.0 is merged into `main` (PR #24); 0.70.0 is local and uncommitted; nothing is released.
+All work is in Git (PR #29); nothing is released.
 
 ## Home, search, and attention signals
 
@@ -134,3 +134,27 @@ balances − cash given back for returns), and Matches / Over by / Short by / No
 with totals short and over. Tap a shift for the breakdown and the closing note. The counting itself
 happens on the POS; this app only reads. Needs `reports.read` and API migration
 `20261208120000_pos_cash_shifts.sql`.
+
+## Phone features (SDK 0.76.0, December 11 and 12)
+
+- **Scanning:** `src/ui/BarcodeScanner.tsx`; a scan opens the product or its stock row.
+- **Lists:** `ScrollScreen list={screenList(...)}` uses FlashList on phones. The customer list still uses plain rows.
+- **Offline:** `src/network/online.ts` and `OfflineBanner`; failed loads retry on reconnect.
+- **App lock:** `src/auth/biometrics.ts`, `AppLock.tsx`. Expo Go on iPhone shows the passcode; Face ID needs an installed build.
+- **Alerts:** `src/notifications/`; Android needs an installed build. Photos are cached by `src/ui/Photo.tsx`.
+- ESLint rejects raw text outside a text component, because only a phone shows that error.
+
+## Role audit fixes (SDK 0.79.0, December 14)
+
+The server side and the reasons are in the API's `docs/platform/recent-work.md`. In this app:
+
+| Area    | Where                                                           | What changed                                                                                                               |
+| ------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Home    | `src/home/HomeToday.tsx`, `src/reporting/adapter.ts`            | Sales after refunds; "today" follows the shop's day start, also just after midnight                                        |
+| Reports | `src/reporting/ActivityScreen.tsx`, `ExpensesScreen.tsx`        | Shop activity with "worth a look" items; expenses; large amounts shrink to fit                                             |
+| Orders  | `src/orders/OrderOperations.tsx`, `OrderShipmentCard.tsx`       | Came back undelivered, courier and tracking number, customer messages that match the order's state and use the shop's name |
+| Returns | `src/returns/CreateReturnScreen.tsx`, `refund.ts`               | Shows the refund before confirming, puts items back on sale by default like the till, one refund per way of paying         |
+| Stock   | `src/inventory/StockItemSheet.tsx`, `ReceiveNewStockScreen.tsx` | Corrections need a reason; colour in the quick form                                                                        |
+| Alerts  | `src/notifications/push.ts`                                     | Cash differences and the end-of-day summary                                                                                |
+
+Open: a till sign-in for someone added without one can only be given on the POS. Not yet tried on a real phone.

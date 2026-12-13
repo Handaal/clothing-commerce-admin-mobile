@@ -54,6 +54,8 @@ export interface SalesMetrics {
   grossMinor: number;
   discountMinor: number;
   netMinor: number;
+  /** Sales less the goods that came back in the same period. */
+  afterReturnsMinor?: number;
   orders: number;
   averageOrderValueMinor: number | null;
 }
@@ -119,6 +121,8 @@ export interface DashboardReport {
   insights: ReportInsightsResponse | null;
   /** Net staff pay for the same period; null without payroll access. */
   payrollNetMinor: number | null;
+  /** The shop's running costs for the same period; null when they could not be read. */
+  expensesMinor?: number | null;
   currencies: CurrencySalesGroup[];
   stock: StockSummary;
   topProducts: ProductRankingRow[];

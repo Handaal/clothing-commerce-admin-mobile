@@ -86,7 +86,9 @@ export async function obtainPushToken(): Promise<string | null> {
 /** Where a tapped alert should take the person (only app routes the API is known to send). */
 export function alertDestination(data: unknown): string | null {
   const href = (data as { href?: unknown } | null)?.href;
-  return typeof href === "string" && /^\/orders(\?view=[a-z-]+)?$/.test(href) ? href : null;
+  return typeof href === "string" && /^\/(orders(\?view=[a-z-]+)?|reports(\/activity)?)$/.test(href)
+    ? href
+    : null;
 }
 
 /** Calls `open` with the destination of every tapped alert, including the one that opened the app. */
@@ -97,9 +99,16 @@ export async function onAlertTapped(open: (href: string) => void): Promise<() =>
     const href = alertDestination(response.notification.request.content.data);
     if (href) open(href);
   };
-  const last = await Notifications.getLastNotificationResponseAsync();
-  if (last) handle(last);
-  const subscription = Notifications.addNotificationResponseReceivedListener(handle);
+  // Each tap is used once: the phone remembers the last one, and signing in again must not reopen it.
+  const last = Notifications.getLastNotificationResponse();
+  if (last) {
+    Notifications.clearLastNotificationResponse();
+    handle(last);
+  }
+  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+    Notifications.clearLastNotificationResponse();
+    handle(response);
+  });
   return () => subscription.remove();
 }
 
