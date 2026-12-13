@@ -24,6 +24,12 @@ describe("describeReturnWriteError", () => {
     expect(describeReturnWriteError(err({ code: "REFUND_CONFLICT" })).recovery).toBe("reload");
   });
 
+  it("explains a refund larger than what was paid", () => {
+    expect(describeReturnWriteError(err({ code: "REFUND_EXCEEDS_PAID" })).message).toMatch(
+      /worth more than the customer has paid/,
+    );
+  });
+
   it("maps correctable rejections to edit", () => {
     expect(describeReturnWriteError(err({ code: "RESTOCK_LOCATION_UNAVAILABLE" })).recovery).toBe(
       "edit",

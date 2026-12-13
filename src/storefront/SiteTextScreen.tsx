@@ -1,8 +1,11 @@
 import {
   buildSiteTextDocument,
   defaultSiteTextList,
+  hiddenSiteTextBoxes,
   isArabicWebsiteOn,
   isSiteTextSharedKey,
+  SITE_TEXT_BOX_GROUP_ID,
+  SITE_TEXT_BOXES,
   SITE_TEXT_FIELDS,
   SITE_TEXT_GROUPS,
   siteTextIssueMessage,
@@ -10,6 +13,7 @@ import {
   siteTextToForm,
   validateSiteTextForm,
   type SiteText,
+  type SiteTextBoxId,
   type SiteTextFaqItem,
   type SiteTextForm,
   type SiteTextIssues,
@@ -57,6 +61,7 @@ const GROUP_ICONS: Record<string, React.ComponentProps<typeof FormSection>["icon
   identity: "storefront-outline",
   promo: "bullhorn-outline",
   home: "home-outline",
+  promises: "shield-check-outline",
   brand: "text-box-outline",
   footer: "page-layout-footer",
   contact: "phone-outline",
@@ -219,6 +224,16 @@ function SiteTextEditor({
     clearIssue(key);
   }
 
+  // SDK 0.77: a promise box is on or off for both website languages.
+  function setBoxShown(id: SiteTextBoxId, shown: boolean) {
+    setForms((current) => ({
+      ...current,
+      hiddenBoxes: shown
+        ? current.hiddenBoxes.filter((b) => b !== id)
+        : [...current.hiddenBoxes, id],
+    }));
+  }
+
   function save() {
     const next = { en: validateSiteTextForm(forms.en), ar: validateSiteTextForm(forms.ar) };
     setIssues(next);
@@ -228,13 +243,11 @@ function SiteTextEditor({
       toast.error(t("common.fixHighlightedSave"));
       return;
     }
-    mutation.submit(buildSiteTextDocument(forms.en, forms.ar, forms.arabicWebsite));
+    mutation.submit(toDocument(forms));
   }
 
   const saving = mutation.state.status === "submitting";
-  const dirty =
-    JSON.stringify(buildSiteTextDocument(forms.en, forms.ar, forms.arabicWebsite)) !==
-    JSON.stringify(buildSiteTextDocument(saved.en, saved.ar, saved.arabicWebsite));
+  const dirty = JSON.stringify(toDocument(forms)) !== JSON.stringify(toDocument(saved));
   const issueText = (key: SiteTextTextKey | SiteTextListKey) => {
     const issue = issues[editing][key];
     return issue ? siteTextIssueMessage(issue, lang) : null;
@@ -243,6 +256,49 @@ function SiteTextEditor({
     editing === "ar"
       ? siteTextPlaceholder(key, forms.ar, forms.en)
       : siteTextPlaceholder(key, form);
+
+  const renderField = (key: SiteTextTextKey | SiteTextListKey) => {
+    const def = SITE_TEXT_FIELDS[key];
+    // Email, WhatsApp and the link are the same on both websites: English tab only.
+    if (editing === "ar" && isSiteTextSharedKey(key)) return null;
+    if (def.kind === "messages" || def.kind === "faq" || def.kind === "sections") {
+      const listKey = key as SiteTextListKey;
+      return (
+        <ListField
+          key={key}
+          fieldKey={listKey}
+          label={def.label[lang]}
+          hint={def.hint?.[lang]}
+          value={form[listKey]}
+          language={editing}
+          onChange={(value) => setList(listKey, value as never)}
+          error={issueText(listKey)}
+        />
+      );
+    }
+    const textKey = key as SiteTextTextKey;
+    return (
+      <TextField
+        key={key}
+        label={def.label[lang]}
+        value={form.texts[textKey]}
+        onChangeText={(value) => setText(textKey, value)}
+        placeholder={placeholder(textKey) || undefined}
+        // A long built-in default would be cut off in a one-line box; let it wrap instead.
+        multiline={
+          def.kind === "multiline" ||
+          (def.kind === undefined || def.kind === "text"
+            ? (placeholder(textKey)?.length ?? 0) > 32
+            : false)
+        }
+        numeric={def.kind === "phone"}
+        autoCapitalize={def.kind === "email" || def.kind === "link" ? "none" : undefined}
+        hint={def.hint?.[lang]}
+        error={issueText(textKey)}
+        testID={editing === "ar" ? `site-text-ar-${key}` : `site-text-${key}`}
+      />
+    );
+  };
 
   return (
     <ScrollScreen
@@ -329,51 +385,27 @@ function SiteTextEditor({
         <FormSection
           key={group.id}
           title={group.label[lang]}
+          description={group.id === SITE_TEXT_BOX_GROUP_ID ? t("siteText.boxesIntro") : undefined}
           icon={GROUP_ICONS[group.id]}
           testID={`site-text-group-${group.id}`}
         >
-          {group.fields.map((key) => {
-            const def = SITE_TEXT_FIELDS[key];
-            // Email, WhatsApp and the link are the same on both websites: English tab only.
-            if (editing === "ar" && isSiteTextSharedKey(key)) return null;
-            if (def.kind === "messages" || def.kind === "faq" || def.kind === "sections") {
-              const listKey = key as SiteTextListKey;
-              return (
-                <ListField
-                  key={key}
-                  fieldKey={listKey}
-                  label={def.label[lang]}
-                  hint={def.hint?.[lang]}
-                  value={form[listKey]}
-                  language={editing}
-                  onChange={(value) => setList(listKey, value as never)}
-                  error={issueText(listKey)}
-                />
-              );
-            }
-            const textKey = key as SiteTextTextKey;
-            return (
-              <TextField
-                key={key}
-                label={def.label[lang]}
-                value={form.texts[textKey]}
-                onChangeText={(value) => setText(textKey, value)}
-                placeholder={placeholder(textKey) || undefined}
-                // A long built-in default would be cut off in a one-line box; let it wrap instead.
-                multiline={
-                  def.kind === "multiline" ||
-                  (def.kind === undefined || def.kind === "text"
-                    ? (placeholder(textKey)?.length ?? 0) > 32
-                    : false)
-                }
-                numeric={def.kind === "phone"}
-                autoCapitalize={def.kind === "email" || def.kind === "link" ? "none" : undefined}
-                hint={def.hint?.[lang]}
-                error={issueText(textKey)}
-                testID={editing === "ar" ? `site-text-ar-${key}` : `site-text-${key}`}
-              />
-            );
-          })}
+          {group.id === SITE_TEXT_BOX_GROUP_ID
+            ? SITE_TEXT_BOXES.map((box) => {
+                const shown = !forms.hiddenBoxes.includes(box.id);
+                return (
+                  <View key={box.id} style={styles.item} testID={`site-text-box-${box.id}`}>
+                    <Toggle
+                      value={shown}
+                      onValueChange={(value) => setBoxShown(box.id, value)}
+                      label={box.label[lang]}
+                      description={t(shown ? "siteText.boxShown" : "siteText.boxHidden")}
+                      testID={`site-text-box-${box.id}-shown`}
+                    />
+                    {box.fields.map(renderField)}
+                  </View>
+                );
+              })
+            : group.fields.map(renderField)}
         </FormSection>
       ))}
 
@@ -393,12 +425,16 @@ interface Forms {
   en: SiteTextForm;
   ar: SiteTextForm;
   arabicWebsite: boolean;
+  hiddenBoxes: SiteTextBoxId[];
 }
 const toForms = (document: SiteText): Forms => ({
   en: siteTextToForm(document),
   ar: siteTextToForm(document, "ar"),
   arabicWebsite: isArabicWebsiteOn(document),
+  hiddenBoxes: hiddenSiteTextBoxes(document),
 });
+const toDocument = (forms: Forms): SiteText =>
+  buildSiteTextDocument(forms.en, forms.ar, forms.arabicWebsite, forms.hiddenBoxes);
 
 type ListValue = string[] | SiteTextFaqItem[] | SiteTextSection[] | null;
 

@@ -5,6 +5,7 @@ import { AppState } from "react-native";
 import {
   homeSignalAccess,
   loadInventorySignal,
+  loadOpenReturnRequestCount,
   loadOrdersToShip,
   loadProductStatusSignal,
   lowStockRows,
@@ -19,15 +20,18 @@ const STOCK_POLL_MS = 5 * 60_000;
 export interface NavBadges {
   orders: number;
   inventory: number;
+  /** Customers' return requests waiting for an answer (under More, Storefront). */
+  more: number;
 }
 
-const EMPTY_BADGES: NavBadges = { orders: 0, inventory: 0 };
+const EMPTY_BADGES: NavBadges = { orders: 0, inventory: 0, more: 0 };
 
 interface BadgeScope {
   client: TenantCommerceClient | null;
   canOrders: boolean;
   canStock: boolean;
   canCatalog: boolean;
+  canReturns: boolean;
 }
 
 interface BadgeSnapshot {
@@ -55,11 +59,12 @@ export function useNavBadges(
   const canOrders = context ? homeSignalAccess(context).orders : false;
   const canStock = context ? homeSignalAccess(context).inventory : false;
   const canCatalog = context ? homeSignalAccess(context).catalog : false;
+  const canReturns = context ? homeSignalAccess(context).returnRequests : false;
   // A new scope also covers sign-out -> sign-in with the same cached tenant client. Keeping the
   // snapshot tagged hides previous counts during render, before any new request/effect completes.
   const scope = useMemo<BadgeScope>(
-    () => ({ client, canOrders, canStock, canCatalog }),
-    [client, canOrders, canStock, canCatalog],
+    () => ({ client, canOrders, canStock, canCatalog, canReturns }),
+    [client, canOrders, canStock, canCatalog, canReturns],
   );
 
   useEffect(() => {
@@ -153,6 +158,39 @@ export function useNavBadges(
       unsubscribe();
       clearInterval(timer);
       subscription.remove();
+    };
+  }, [scope]);
+
+  useEffect(() => {
+    const { client, canReturns } = scope;
+    if (!client || !canReturns) return;
+    let active = true;
+    let sequence = 0;
+    const poll = async (fresh: boolean) => {
+      const request = ++sequence;
+      try {
+        if (fresh) clearCachedReads(client);
+        const more = await loadOpenReturnRequestCount(client);
+        if (active && request === sequence)
+          setSnapshot((previous) => ({
+            scope,
+            badges: { ...(previous?.scope === scope ? previous.badges : EMPTY_BADGES), more },
+          }));
+      } catch {
+        // Keep the last count.
+      }
+    };
+    const unsubscribe = subscribeCommerceChanges(client, (change) => {
+      if (change.orders) void poll(false);
+    });
+    void poll(false);
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void poll(true);
+    }, STOCK_POLL_MS);
+    return () => {
+      active = false;
+      unsubscribe();
+      clearInterval(timer);
     };
   }, [scope]);
 

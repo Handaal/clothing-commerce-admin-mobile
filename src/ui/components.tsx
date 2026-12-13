@@ -675,7 +675,6 @@ export function SearchField({
           }}
         />
       ) : null}
-      (
       <View style={styles.searchField}>
         <AppIcon name="magnify" size={21} color={colors.inkSubtle} />
         <TextInput

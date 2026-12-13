@@ -430,6 +430,11 @@ describe("InventoryScreen", () => {
     fireEvent.click(await screen.findByTestId(row));
     fireEvent.click(await screen.findByTestId("stock-action-count"));
     fireEvent.change(screen.getByTestId("count-quantity"), { target: { value: "23" } });
+    // A correction always says why.
+    fireEvent.click(screen.getByTestId("count-submit"));
+    expect(screen.getByText("Write why the count is changing.")).toBeTruthy();
+    expect(mocks.adjustInventory).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("count-note"), { target: { value: "Recount" } });
     fireEvent.click(screen.getByTestId("count-submit"));
 
     expect(await screen.findByTestId("inventory-concurrency-notice")).toBeTruthy();
@@ -450,6 +455,7 @@ describe("InventoryScreen", () => {
     fireEvent.click(await screen.findByTestId(row));
     fireEvent.click(await screen.findByTestId("stock-action-count"));
     fireEvent.change(screen.getByTestId("count-quantity"), { target: { value: "23" } });
+    fireEvent.change(screen.getByTestId("count-note"), { target: { value: "Recount" } });
     fireEvent.click(screen.getByTestId("count-submit"));
 
     await waitFor(() => expect(mocks.adjustInventory).toHaveBeenCalledTimes(2));

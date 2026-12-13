@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 
 import { resolveReportingAdapter } from "./adapter";
+import { setBusinessDayStartHour } from "./date-range";
 
 const period = {
   timezone: "Africa/Cairo",
@@ -397,6 +398,26 @@ describe("SDK 0.13.1 reporting adapter", () => {
         startDate: "2026-09-01",
         endDate: "2026-09-30",
       });
+    }
+  });
+
+  it("works out yesterday from the shop's day, even when it opens just after midnight", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 14, 0, 30) });
+    try {
+      const { client, methods } = clientFixture();
+      Object.assign(client, {
+        getBusinessSettings: vi.fn(async () => ({ businessDayStartHour: 1 })),
+      });
+      const adapter = resolveReportingAdapter(client);
+      await adapter.getDashboard({ range: { preset: "today" } });
+      await adapter.getDashboard({ range: { preset: "today" }, previous: true });
+      const days = (
+        methods.getReportSummary.mock.calls as unknown as [{ startDate: string }][]
+      ).map(([asked]) => asked.startDate);
+      expect(days).toEqual(["2026-12-13", "2026-12-12"]);
+    } finally {
+      setBusinessDayStartHour(0);
+      vi.useRealTimers();
     }
   });
 });

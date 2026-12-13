@@ -23,7 +23,7 @@ export function FitText({
   onLayout,
   ...rest
 }: FitTextProps) {
-  const [webScale, setWebScale] = useState(1);
+  const [webWidth, setWebWidth] = useState(0);
 
   if (Platform.OS !== "web") {
     return (
@@ -45,15 +45,17 @@ export function FitText({
   const lineHeight = typeof flat.lineHeight === "number" ? flat.lineHeight : undefined;
   const characters = textLength(children);
 
+  // The text stretches to its card (below), so its width is the room available, not its own content
+  // width. The scale follows the current text, because a number that counts up gets longer without its
+  // card changing size. Sub-pixel width changes are ignored.
+  const natural = characters * fontSize * WEB_GLYPH_WIDTH_EM;
+  const webScale =
+    webWidth > 0 && natural > webWidth ? Math.max(minimumFontScale, webWidth / natural) : 1;
+
   const handleLayout = (event: LayoutChangeEvent) => {
     onLayout?.(event);
     const width = event.nativeEvent.layout.width;
-    if (width <= 0 || characters === 0) return;
-    const natural = characters * fontSize * WEB_GLYPH_WIDTH_EM;
-    const next = Math.max(minimumFontScale, Math.min(1, width / natural));
-    // The text stretches to its card (below), so its width is the room available, not its own
-    // content width, and the scale converges in one step. Ignore sub-pixel jitter.
-    if (Math.abs(next - webScale) > 0.02) setWebScale(next);
+    if (width > 0 && Math.abs(width - webWidth) > 1) setWebWidth(width);
   };
 
   return (

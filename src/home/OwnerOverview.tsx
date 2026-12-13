@@ -125,7 +125,10 @@ function OverviewData({
               {t("home.salesCurrency", { currency: primary.currency })}
             </Text>
             <FitText testID="owner-net-sales" style={styles.performanceValue}>
-              {formatMoneyMinor(primary.sales.netMinor, primary.currency)}
+              {formatMoneyMinor(
+                primary.sales.afterReturnsMinor ?? primary.sales.netMinor,
+                primary.currency,
+              )}
             </FitText>
             <Text style={styles.performanceCaption}>
               {t("home.netSalesWithOrders", { count: primary.sales.orders })}

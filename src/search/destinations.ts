@@ -29,6 +29,8 @@ const REPORTS: readonly { key: string; nameKey: MessageKey; icon: AppIconName }[
   { key: "returns", nameKey: "reportName.returns", icon: "keyboard-return" },
   { key: "promotions", nameKey: "reportName.promotions", icon: "ticket-percent-outline" },
   { key: "suppliers", nameKey: "reportName.suppliers", icon: "truck-outline" },
+  { key: "expenses", nameKey: "expenses.title", icon: "cash-minus" },
+  { key: "activity", nameKey: "activity.title", icon: "history" },
 ];
 
 /**

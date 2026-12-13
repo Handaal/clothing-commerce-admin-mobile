@@ -84,9 +84,11 @@ function BarRow({
 export function InsightsOverview({
   data,
   payrollNetMinor,
+  expensesMinor = null,
 }: {
   data: ReportInsightsResponse;
   payrollNetMinor: number | null;
+  expensesMinor?: number | null;
 }) {
   const { t, locale } = useI18n();
   const { colors } = useTheme();
@@ -96,7 +98,9 @@ export function InsightsOverview({
   const net = sales?.netSalesMinor ?? 0;
   const orders = sales?.orderCount ?? 0;
   const units = sales?.unitsSold ?? 0;
-  const profit = sales?.estimatedGrossProfitMinor ?? 0;
+  // Goods that came back are not sales, and their profit is gone with them.
+  const returned = sales?.returnedValueMinor ?? 0;
+  const profit = (sales?.estimatedGrossProfitMinor ?? 0) - (sales?.returnedProfitMinor ?? 0);
   const costedNet = sales?.netSalesWithCostMinor ?? 0;
   const tag = locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB";
 
@@ -130,7 +134,11 @@ export function InsightsOverview({
       <SummaryStrip
         testID="insights-kpis"
         items={[
-          { label: t("insights.netSales"), value: money(net), icon: "cash" },
+          {
+            label: t(returned > 0 ? "insights.netAfterReturns" : "insights.netSales"),
+            value: money(net - returned),
+            icon: "cash",
+          },
           { label: t("insights.orders"), value: String(orders), icon: "receipt", tone: "neutral" },
           {
             label: t("insights.itemsSold"),
@@ -148,6 +156,12 @@ export function InsightsOverview({
       />
 
       <DetailCard title={t("insights.moneyIn")}>
+        {returned > 0 ? (
+          <>
+            <InfoRow label={t("insights.netSales")} value={money(net)} />
+            <InfoRow label={t("insights.returned")} value={`− ${money(returned)}`} />
+          </>
+        ) : null}
         <InfoRow
           label={t("insights.avgOrder")}
           value={orders ? money(Math.round(net / orders)) : "—"}
@@ -165,8 +179,15 @@ export function InsightsOverview({
         {payrollNetMinor !== null ? (
           <InfoRow label={t("insights.payroll")} value={money(payrollNetMinor)} />
         ) : null}
+        {expensesMinor !== null ? (
+          <InfoRow label={t("expenses.title")} value={money(expensesMinor)} />
+        ) : null}
         {payrollNetMinor !== null && costedNet > 0 ? (
-          <InfoRow label={t("insights.afterPayroll")} value={money(profit - payrollNetMinor)} />
+          <InfoRow
+            testID="insights-kept"
+            label={t(expensesMinor === null ? "insights.afterPayroll" : "insights.kept")}
+            value={money(profit - payrollNetMinor - (expensesMinor ?? 0))}
+          />
         ) : null}
         {sales && sales.unitsWithoutCost > 0 ? (
           <Body testID="insights-missing-cost">

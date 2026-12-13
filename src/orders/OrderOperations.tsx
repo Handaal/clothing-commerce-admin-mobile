@@ -8,11 +8,13 @@ import { formatMoneyMinor } from "../products/display";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import {
   Body,
+  Checkbox,
   ConfirmDialog,
   Notice,
   PrimaryButton,
   SectionHeading,
   Surface,
+  TextButton,
   TextField,
 } from "../ui/components";
 import { spacing } from "../ui/theme";
@@ -22,7 +24,7 @@ import { describeOrderWriteError, type DescribedOrderWriteError } from "./write-
 
 export type OrderOperationsClient = Pick<
   TenantCommerceClient,
-  "confirmOrder" | "fulfillOrder" | "cancelOrder" | "collectOrderPayment"
+  "confirmOrder" | "fulfillOrder" | "cancelOrder" | "collectOrderPayment" | "refuseDelivery"
 >;
 
 /** Units still to ship per line number (only lines with a remainder). Display/input helper only. */
@@ -44,7 +46,7 @@ function defaults(detail: OrderDetailResponse): Record<number, string> {
   );
 }
 
-type Operation = "confirm" | "fulfil" | "cancel" | "collect";
+type Operation = "confirm" | "fulfil" | "cancel" | "collect" | "refuse";
 
 /**
  * Staff actions on an ONLINE order: record that the customer confirmed it (first, SDK 0.66), then ship items (orders.fulfill + inventory.issue — the API takes the stock
@@ -80,6 +82,8 @@ export function OrderOperations({
   const toast = useToast();
   const [ship, setShip] = useState<Record<number, string>>(() => defaults(data));
   const [reason, setReason] = useState("");
+  const [refusing, setRefusing] = useState(false);
+  const [restock, setRestock] = useState(true);
   const [confirm, setConfirm] = useState<Operation | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<
@@ -99,6 +103,13 @@ export function OrderOperations({
     placed &&
     canCollect &&
     data.fulfillmentProgress.status === "fulfilled" &&
+    codPayment !== null &&
+    (codPayment.status === "pending" || codPayment.status === "authorized");
+  // Anything handed to the courier and not paid yet can still come back.
+  const showRefuse =
+    placed &&
+    canCollect &&
+    data.fulfillmentProgress.status !== "unfulfilled" &&
     codPayment !== null &&
     (codPayment.status === "pending" || codPayment.status === "authorized");
   const collectAmount = formatMoneyMinor(
@@ -124,7 +135,7 @@ export function OrderOperations({
     return { lines, invalid, units, all };
   }, [remaining, ship]);
 
-  if (!showConfirm && !showFulfil && !showCancel && !showCollect) return null;
+  if (!showConfirm && !showFulfil && !showCancel && !showCollect && !showRefuse) return null;
 
   const run = async (operation: Operation) => {
     setConfirm(null);
@@ -147,11 +158,17 @@ export function OrderOperations({
               })
             : operation === "collect"
               ? await client.collectOrderPayment({ orderId: data.header.id, idempotencyKey })
-              : await client.cancelOrder({
-                  orderId: data.header.id,
-                  idempotencyKey,
-                  ...(reason.trim() ? { reason: reason.trim() } : {}),
-                });
+              : operation === "refuse"
+                ? await client.refuseDelivery({
+                    orderId: data.header.id,
+                    restock,
+                    ...(reason.trim() ? { reason: reason.trim() } : {}),
+                  })
+                : await client.cancelOrder({
+                    orderId: data.header.id,
+                    idempotencyKey,
+                    ...(reason.trim() ? { reason: reason.trim() } : {}),
+                  });
       pendingKey.current = null;
       setShip(defaults(next));
       setReason("");
@@ -161,17 +178,21 @@ export function OrderOperations({
           ? t("orderOps.confirmedToast", { number: next.header.orderNumber })
           : operation === "cancel"
             ? t("orderOps.cancelledToast", { number: next.header.orderNumber })
-            : operation === "collect"
-              ? t("orderOps.collectedToast", {
+            : operation === "refuse"
+              ? t(restock ? "orderOps.refusedToastRestocked" : "orderOps.refusedToast", {
                   number: next.header.orderNumber,
-                  amount: formatMoneyMinor(
-                    next.commerce?.payment?.amountMinor ?? next.header.totalMinor,
-                    next.header.currency,
-                  ),
                 })
-              : next.fulfillmentProgress.status === "fulfilled"
-                ? t("orderOps.fulfilledToast", { number: next.header.orderNumber })
-                : t("orderOps.partialToast", { number: next.header.orderNumber }),
+              : operation === "collect"
+                ? t("orderOps.collectedToast", {
+                    number: next.header.orderNumber,
+                    amount: formatMoneyMinor(
+                      next.commerce?.payment?.amountMinor ?? next.header.totalMinor,
+                      next.header.currency,
+                    ),
+                  })
+                : next.fulfillmentProgress.status === "fulfilled"
+                  ? t("orderOps.fulfilledToast", { number: next.header.orderNumber })
+                  : t("orderOps.partialToast", { number: next.header.orderNumber }),
       );
     } catch (error) {
       const described = describeOrderWriteError(classifyCommerceError(error));
@@ -281,6 +302,50 @@ export function OrderOperations({
         </View>
       ) : null}
 
+      {showRefuse ? (
+        <View style={styles.block}>
+          {refusing ? (
+            <>
+              <Body>{t("orderOps.refuseBody")}</Body>
+              <Checkbox
+                checked={restock}
+                label={t("orderOps.refuseRestock")}
+                testID="order-refuse-restock"
+                onChange={setRestock}
+              />
+              <TextField
+                label={t("orderOps.cancelReason")}
+                value={reason}
+                multiline
+                testID="order-refuse-reason"
+                onChangeText={setReason}
+              />
+              <PrimaryButton
+                label={t("orderOps.refuseConfirm")}
+                icon="package-variant-remove"
+                testID="order-refuse-confirm"
+                disabled={busy}
+                onPress={() => setConfirm("refuse")}
+              />
+              <TextButton
+                label={t("common.cancel")}
+                testID="order-refuse-back"
+                onPress={() => setRefusing(false)}
+              />
+            </>
+          ) : (
+            <PrimaryButton
+              label={t("orderOps.refuse")}
+              icon="package-variant-remove"
+              variant="secondary"
+              testID="order-refuse"
+              disabled={busy}
+              onPress={() => setRefusing(true)}
+            />
+          )}
+        </View>
+      ) : null}
+
       {showCancel ? (
         <View style={styles.block}>
           <TextField
@@ -322,6 +387,15 @@ export function OrderOperations({
         testID="order-collect-dialog"
         onCancel={() => setConfirm(null)}
         onConfirm={() => void run("collect")}
+      />
+      <ConfirmDialog
+        visible={confirm === "refuse"}
+        title={t("orderOps.refuseTitle", { number: data.header.orderNumber })}
+        message={t("orderOps.refuseMessage")}
+        confirmLabel={t("orderOps.refuseConfirm")}
+        testID="order-refuse-dialog"
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => void run("refuse")}
       />
       <ConfirmDialog
         visible={confirm === "cancel"}

@@ -58,6 +58,13 @@ export function describeReturnWriteError(
         message: t("returnWriteErr.refundConflictMsg"),
         recovery: "reload",
       };
+    // The items are worth more than the customer has paid on the sale and not yet got back.
+    case "REFUND_EXCEEDS_PAID":
+      return {
+        heading: t("returnWriteErr.exceedsPaid"),
+        message: t("returnWriteErr.exceedsPaidMsg"),
+        recovery: "edit",
+      };
     case "RESTOCK_LOCATION_UNAVAILABLE":
       return {
         heading: t("returnWriteErr.restockLocation"),

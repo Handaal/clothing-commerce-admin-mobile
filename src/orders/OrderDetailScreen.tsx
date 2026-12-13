@@ -32,6 +32,7 @@ import { OrderCustomerCard, OrderPaymentCard, OrderReservations } from "./OrderC
 import { CustomerMessage } from "./CustomerMessage";
 import { storeNameFor } from "./customer-message";
 import { OrderOperations } from "./OrderOperations";
+import { OrderShipmentCard } from "./OrderShipmentCard";
 import { OrderReturnRequests } from "./OrderReturnRequests";
 import {
   awaitingConfirmation,
@@ -149,6 +150,8 @@ function OrderDetail({
     | "fulfillOrder"
     | "cancelOrder"
     | "collectOrderPayment"
+    | "refuseDelivery"
+    | "setOrderShipment"
     | "listReturnRequests"
     | "updateReturnRequestStatus"
   >;
@@ -218,7 +221,11 @@ function OrderDetail({
       {/* 1. The one-glance summary: status, total, when, how far along. */}
       <DetailCard testID="order-summary">
         <View style={detailStyles.summaryTop}>
-          <StatusBadge status={header.status} testID="order-detail-status" />
+          {header.deliveryRefused ? (
+            <Badge label={t("orderDetail.refused")} tone="warning" testID="order-detail-status" />
+          ) : (
+            <StatusBadge status={header.status} testID="order-detail-status" />
+          )}
           <ChannelBadge channel={header.channel} testID="order-detail-channel" />
         </View>
         <Text style={detailStyles.total}>
@@ -245,6 +252,19 @@ function OrderDetail({
               value={formatDateTime(header.confirmedAt)}
               testID="order-confirmed-at"
             />
+          ) : null}
+          {(data.commerce?.discountTotalMinor ?? 0) > 0 ? (
+            <>
+              <InfoRow
+                label={t("orderDetail.beforeOffers")}
+                value={formatMoneyMinor(data.commerce?.grossSubtotalMinor ?? 0, header.currency)}
+              />
+              <InfoRow
+                label={t("orderDetail.offerSaving")}
+                value={`− ${formatMoneyMinor(data.commerce?.discountTotalMinor ?? 0, header.currency)}`}
+                testID="order-offer-saving"
+              />
+            </>
           ) : null}
           {hasDeliveryFee && data.commerce ? (
             <InfoRow
@@ -277,12 +297,28 @@ function OrderDetail({
         />
       ) : null}
 
+      {header.channel === "online" &&
+      (fulfillmentProgress.status !== "unfulfilled" ||
+        (header.status === "placed" &&
+          !awaitingConfirmation(header, fulfillmentProgress.status))) ? (
+        <OrderShipmentCard
+          key={`${data.commerce?.shipment?.courierName ?? ""}|${data.commerce?.shipment?.trackingNumber ?? ""}`}
+          data={data}
+          client={client}
+          canEdit={canFulfill && header.status === "placed"}
+          onUpdated={onUpdated}
+        />
+      ) : null}
+
       {header.channel === "online" && header.status === "placed" ? (
         <CustomerMessage detail={data} storeName={storeName} />
       ) : null}
 
       {cancellation ? (
-        <DetailCard title={t("orderDetail.cancellation")} testID="order-cancellation">
+        <DetailCard
+          title={t(header.deliveryRefused ? "orderDetail.refused" : "orderDetail.cancellation")}
+          testID="order-cancellation"
+        >
           <View>
             <InfoRow
               label={t("orderDetail.cancelled")}

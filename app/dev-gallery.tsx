@@ -213,6 +213,7 @@ function Gallery() {
           onOpenCustomersOverdue={() => undefined}
           onOpenReturnRequests={() => undefined}
           onOpenSyncConflicts={() => undefined}
+          onOpenDrawer={() => undefined}
         />
       ) : panel === "receipt" ? (
         <ReceiptForm value={receipt} onSave={async (draft) => ({ ...receipt, ...draft })} />

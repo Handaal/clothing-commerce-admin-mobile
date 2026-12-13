@@ -65,6 +65,8 @@ export interface StockItemSheetProps {
    */
   productStatus?: ProductStatus;
   locationName: (id: string) => string;
+  /** This size was never received, so there is nothing to count or move yet. */
+  neverStocked?: boolean;
   /** Active suppliers offered when restocking (optional link). */
   suppliers?: SelectOption[];
   /** False while the recovery journal is not ready: stock writes are hidden (fail closed). */
@@ -106,9 +108,14 @@ export function StockItemSheet(props: StockItemSheetProps) {
     restock:
       !archived && props.writesAvailable && props.write.canReceive && !!locationAccess?.canReceive,
     count:
-      !archived && props.writesAvailable && props.write.canAdjust && !!locationAccess?.canAdjust,
+      !archived &&
+      !props.neverStocked &&
+      props.writesAvailable &&
+      props.write.canAdjust &&
+      !!locationAccess?.canAdjust,
     transfer:
       !archived &&
+      !props.neverStocked &&
       props.writesAvailable &&
       props.write.canTransfer &&
       !!locationAccess?.canTransferOrigin &&
@@ -456,6 +463,7 @@ function CountForm(props: FormProps) {
   const { item } = props;
   const [counted, setCounted] = useState(String(item.onHand));
   const [note, setNote] = useState("");
+  const [reasonError, setReasonError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mutation = useJournaledInventoryMutation<AdjustInventoryResponse>({
     client: props.client,
@@ -474,8 +482,10 @@ function CountForm(props: FormProps) {
   function submit() {
     const value = Number(counted);
     const problem = validateCountedQuantity(value);
+    const missingReason = value !== item.onHand && note.trim() === "";
     setError(problem);
-    if (problem) return;
+    setReasonError(missingReason ? t("stock.errReason") : null);
+    if (problem || missingReason) return;
     mutation.submit(
       normalizeAdjustPayload({
         variantId: item.variantId,
@@ -498,9 +508,11 @@ function CountForm(props: FormProps) {
         required
       />
       <TextField
-        label={t("invOps.noteOptional")}
+        label={t("stock.reason")}
         value={note}
         onChangeText={setNote}
+        placeholder={t("stock.reasonExample")}
+        error={reasonError}
         testID="count-note"
       />
       <WriteFeedback mutation={mutation} />

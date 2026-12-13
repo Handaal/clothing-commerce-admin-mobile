@@ -380,6 +380,7 @@ describe("inventory mutation crash recovery", () => {
 
     fireEvent.click(await screen.findByTestId("open-adjust"));
     fireEvent.change(screen.getByTestId("count-quantity"), { target: { value: "25" } });
+    fireEvent.change(screen.getByTestId("count-note"), { target: { value: "Recount" } });
     fireEvent.click(screen.getByTestId("count-submit"));
     await screen.findByTestId("write-retry");
     expect(api.stock).toBe(25);

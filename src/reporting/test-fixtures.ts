@@ -97,6 +97,18 @@ export function dashboardReport(): DashboardReport {
 export function fakeReportingAdapter(overrides: Partial<ReportingAdapter> = {}): ReportingAdapter {
   return {
     getDashboard: async () => dashboardReport(),
+    getExpenses: async () => ({ items: [], totalMinor: 0, currency: "USD" }),
+    getActivity: async () => ({
+      items: [],
+      totalCount: 0,
+      attentionCount: 0,
+      period: {
+        timezone: REPORT_META.timezone,
+        fromInclusive: REPORT_META.fromInclusive,
+        toExclusive: REPORT_META.toExclusive,
+      },
+      pageInfo: { hasMore: false, nextCursor: null },
+    }),
     getSales: async (_query, view): Promise<SalesReport> => ({
       meta: REPORT_META,
       view,

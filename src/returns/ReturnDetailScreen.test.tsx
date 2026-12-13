@@ -176,6 +176,22 @@ describe("ReturnDetailScreen", () => {
     expect(screen.getByText("Try again")).toBeTruthy();
   });
 
+  it("shows how much goes back to each payment of a split sale", async () => {
+    const { refund } = returnDetail();
+    mocks.getReturn.mockResolvedValue(
+      returnDetail({
+        refunds: [
+          { ...refund, amountMinor: 1000 },
+          { ...refund, id: "second-part", method: "instapay", amountMinor: 1599 },
+        ],
+      }),
+    );
+    renderDetail();
+    expect(await screen.findByText("Cash + InstaPay")).toBeTruthy();
+    expect(screen.getByText(/10\.00/)).toBeTruthy();
+    expect(screen.getByText(/15\.99/)).toBeTruthy();
+  });
+
   it("exposes no refund mutation control for a settled refund", async () => {
     // The default fixture is a succeeded refund; settlement is offered only for a pending one.
     mocks.getReturn.mockResolvedValue(returnDetail());

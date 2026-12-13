@@ -186,4 +186,10 @@ describe("runReceiveNewStock", () => {
     expect(pending).toHaveLength(1);
     expect(pending[0]).toMatchObject({ status: "sent", operationType: "receive" });
   });
+
+  it("puts the colour in every size's code", () => {
+    expect(
+      buildVariants("Polo", "", [{ size: "M", quantity: 1 }], 0, "Navy blue").map((v) => v.sku),
+    ).toEqual(["POLO-NAVY-BLUE-M"]);
+  });
 });

@@ -174,7 +174,7 @@ describe("useNavBadges business scope", () => {
   it("silently baselines existing orders, then announces each new order only once", async () => {
     const { result, notify } = renderBadges();
     await flush();
-    expect(result.current).toEqual({ orders: 1, inventory: 3 });
+    expect(result.current).toEqual({ orders: 1, inventory: 3, more: 0 });
     expect(notify).not.toHaveBeenCalled();
 
     mocks.orders.mockResolvedValue(orders(orderA, newOrderB));
@@ -194,12 +194,12 @@ describe("useNavBadges business scope", () => {
     mocks.inventory.mockReturnValueOnce(nextStock.promise);
 
     rerender({ client: clientB, context: contextB, notify });
-    expect(result.current).toEqual({ orders: 0, inventory: 0 });
+    expect(result.current).toEqual({ orders: 0, inventory: 0, more: 0 });
     await act(async () => nextOrders.resolve(orders(orderB)));
-    expect(result.current).toEqual({ orders: 1, inventory: 0 });
+    expect(result.current).toEqual({ orders: 1, inventory: 0, more: 0 });
     expect(notify).not.toHaveBeenCalled();
     await act(async () => nextStock.resolve(stock(2)));
-    expect(result.current).toEqual({ orders: 1, inventory: 2 });
+    expect(result.current).toEqual({ orders: 1, inventory: 2, more: 0 });
 
     mocks.orders.mockResolvedValue(orders(orderB, newOrderB));
     await foreground();
@@ -213,16 +213,16 @@ describe("useNavBadges business scope", () => {
     mocks.inventory.mockRejectedValue(new Error("unreachable"));
     rerender({ client: clientB, context: contextB, notify });
     await flush();
-    expect(result.current).toEqual({ orders: 0, inventory: 0 });
+    expect(result.current).toEqual({ orders: 0, inventory: 0, more: 0 });
     expect(notify).not.toHaveBeenCalled();
 
     mocks.orders.mockResolvedValue(orders(orderB));
     mocks.inventory.mockResolvedValue(stock(1));
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(result.current).toEqual({ orders: 1, inventory: 0 });
+    expect(result.current).toEqual({ orders: 1, inventory: 0, more: 0 });
     expect(notify).not.toHaveBeenCalled();
     await act(async () => vi.advanceTimersByTimeAsync(240_000));
-    expect(result.current).toEqual({ orders: 1, inventory: 1 });
+    expect(result.current).toEqual({ orders: 1, inventory: 1, more: 0 });
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -238,13 +238,13 @@ describe("useNavBadges business scope", () => {
     mocks.inventory.mockResolvedValue(stock(2));
     rerender({ client: clientB, context: contextB, notify });
     await flush();
-    expect(result.current).toEqual({ orders: 1, inventory: 2 });
+    expect(result.current).toEqual({ orders: 1, inventory: 2, more: 0 });
 
     await act(async () => {
       oldOrders.resolve(orders(orderA, orderListItem({ id: "late-a" })));
       oldStock.resolve(stock(9));
     });
-    expect(result.current).toEqual({ orders: 1, inventory: 2 });
+    expect(result.current).toEqual({ orders: 1, inventory: 2, more: 0 });
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -252,16 +252,16 @@ describe("useNavBadges business scope", () => {
     const { result, rerender, notify } = renderBadges();
     await flush();
     rerender({ client: null, context: null, notify });
-    expect(result.current).toEqual({ orders: 0, inventory: 0 });
+    expect(result.current).toEqual({ orders: 0, inventory: 0, more: 0 });
     expect(mocks.listeners.size).toBe(0);
 
     const returning = deferred<OrdersToShip>();
     mocks.orders.mockReturnValueOnce(returning.promise);
     mocks.inventory.mockResolvedValue(stock(1));
     rerender({ client: clientA, context: contextA, notify });
-    expect(result.current).toEqual({ orders: 0, inventory: 0 });
+    expect(result.current).toEqual({ orders: 0, inventory: 0, more: 0 });
     await act(async () => returning.resolve(orders(orderA, orderB)));
-    expect(result.current).toEqual({ orders: 2, inventory: 1 });
+    expect(result.current).toEqual({ orders: 2, inventory: 1, more: 0 });
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -273,7 +273,7 @@ describe("useNavBadges business scope", () => {
       inventory: { canRead: false },
     });
     rerender({ client: clientA, context: denied, notify });
-    expect(result.current).toEqual({ orders: 0, inventory: 0 });
+    expect(result.current).toEqual({ orders: 0, inventory: 0, more: 0 });
     const reads = mocks.orders.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(300_000));
     expect(mocks.orders).toHaveBeenCalledTimes(reads);
@@ -281,7 +281,7 @@ describe("useNavBadges business scope", () => {
     mocks.orders.mockResolvedValue(orders(orderA, orderB));
     rerender({ client: clientA, context: contextA, notify });
     await flush();
-    expect(result.current).toEqual({ orders: 2, inventory: 3 });
+    expect(result.current).toEqual({ orders: 2, inventory: 3, more: 0 });
     expect(notify).not.toHaveBeenCalled();
   });
 

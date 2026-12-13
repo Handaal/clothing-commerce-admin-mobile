@@ -94,7 +94,7 @@ export function DailyData({ data }: { data: DailySalesReportResponse }) {
       null,
     );
     return {
-      net: sum((d) => d.netSalesMinor),
+      net: sum((d) => d.netSalesMinor - d.refundsMinor),
       units: sum((d) => d.unitsSold),
       orders: sum((d) => d.orderCount),
       sellingDays: selling.length,
@@ -170,7 +170,9 @@ export function DailyData({ data }: { data: DailySalesReportResponse }) {
                           : null,
                       ]
                 }
-                value={day.orderCount === 0 ? undefined : money(day.netSalesMinor)}
+                value={
+                  day.orderCount === 0 ? undefined : money(day.netSalesMinor - day.refundsMinor)
+                }
                 caption={
                   day.orderCount === 0 ? undefined : t("daily.piecesN", { count: day.unitsSold })
                 }
