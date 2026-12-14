@@ -469,4 +469,22 @@ describe("OrderDetailScreen", () => {
     expect(screen.queryByText("ORD-1001")).toBeNull();
     expect(screen.getByText("ORD-2002")).toBeTruthy();
   });
+
+  it("names card, InstaPay and wallet payments of a shop sale", async () => {
+    for (const [method, label] of [
+      ["card", "Card"],
+      ["instapay", "Instapay"],
+      ["wallet", "Wallet"],
+    ] as const) {
+      const payment = { ...orderCommerce().payment!, method, status: "captured" as const };
+      mocks.getOrder.mockResolvedValue(orderDetail({ commerce: orderCommerce({ payment }) }));
+      render(
+        <SessionProvider storage={createMemoryTenantStorage(TENANT_A)}>
+          <Harness orderId={ORDER_A} />
+        </SessionProvider>,
+      );
+      expect(await screen.findByText(label)).toBeTruthy();
+      cleanup();
+    }
+  });
 });

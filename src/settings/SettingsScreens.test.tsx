@@ -104,6 +104,24 @@ describe("Phase 2R Settings preparation", () => {
     expect(screen.getByTestId("business-currency-warning")).toBeTruthy();
   });
 
+  it("saves the shift length and shifts per day chosen next to the business day", async () => {
+    const adapter = fakeSettingsAdapter();
+    const save = vi.spyOn(adapter, "updateBusiness");
+    render(<BusinessSettingsScreen adapter={adapter} canRead canManage onBack={noop} />);
+    fireEvent.click(await screen.findByTestId("business-shift-length-trigger"));
+    fireEvent.click(await screen.findByTestId("business-shift-length-8"));
+    fireEvent.click(screen.getByTestId("business-shifts-per-day-one"));
+    expect(
+      screen.getByText(/can start the next one when the next business day starts/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByTestId("save-business"));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({ shiftDurationHours: 8, oneShiftPerDay: true }),
+      ),
+    );
+  });
+
   it("shows editable Brand code during create and read-only code after creation", () => {
     const { rerender } = render(<BrandForm mode="create" onSave={async () => brand} />);
     expect(screen.getByTestId("brand-code")).toBeTruthy();

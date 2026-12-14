@@ -42,6 +42,7 @@ import {
   BusinessForm,
   CommerceForm,
   discountLimitLabel,
+  shiftLengthLabel,
   InventoryLocationCreateForm,
   RegisterForm,
   WarehouseCreateForm,
@@ -168,6 +169,14 @@ function BusinessContent({
                     ? t("set.businessDayStartCalendar")
                     : `${String(business.businessDayStartHour).padStart(2, "0")}:00`
                 }
+              />
+              <InfoRow
+                label={t("set.shiftLength")}
+                value={shiftLengthLabel(t, business.shiftDurationHours)}
+              />
+              <InfoRow
+                label={t("set.shiftsPerDay")}
+                value={t(business.oneShiftPerDay ? "set.shiftsPerDayOne" : "set.shiftsPerDayMany")}
               />
               <InfoRow
                 label={t("set.discountLimit")}

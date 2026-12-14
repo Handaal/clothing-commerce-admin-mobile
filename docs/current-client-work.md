@@ -1,6 +1,6 @@
 # Current mobile work — December 14, 2026
 
-This guide describes the SDK `0.79.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
+This guide describes the SDK `0.81.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
 map; API-owned money, lifecycle, and reporting definitions remain in the API repository.
 All work is in Git (PR #29); nothing is released.
 
@@ -158,3 +158,9 @@ The server side and the reasons are in the API's `docs/platform/recent-work.md`.
 | Alerts  | `src/notifications/push.ts`                                     | Cash differences and the end-of-day summary                                                                                |
 
 Open: a till sign-in for someone added without one can only be given on the POS. Not yet tried on a real phone.
+
+## Shift length and shifts per day (SDK 0.80.0, December 14)
+
+Settings → Business has "Shift length" and "Shifts per day" beside the start of the business day
+(`src/settings/SettingsForms.tsx`). The POS applies them; the rules are in the API's
+`docs/pos/cash-drawer-shifts.md`.

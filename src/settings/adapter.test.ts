@@ -412,6 +412,8 @@ describe("SDK 0.14.0 settings adapter", () => {
       taxIdentifier: "TAX-1",
       defaultCurrency: "EGP",
       businessDayStartHour: 6,
+      shiftDurationHours: 8,
+      oneShiftPerDay: true,
       cashierDiscountLimitPercent: 20,
       requireRefundApproval: true,
     };
@@ -419,5 +421,6 @@ describe("SDK 0.14.0 settings adapter", () => {
     await adapter.updateBusiness(draft);
     expect(update.mock.calls[0][0].idempotencyKey).toBe("K1");
     expect(update.mock.calls[1][0].idempotencyKey).toBe("K1");
+    expect(update.mock.calls[0][0]).toMatchObject({ shiftDurationHours: 8, oneShiftPerDay: true });
   });
 });

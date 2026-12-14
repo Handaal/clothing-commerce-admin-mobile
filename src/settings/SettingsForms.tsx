@@ -42,6 +42,11 @@ export function discountLimitLabel(t: ReturnType<typeof useI18n>["t"], percent: 
   return t("set.discountLimitPercent", { percent });
 }
 
+export function shiftLengthLabel(t: ReturnType<typeof useI18n>["t"], hours: number | null): string {
+  if (hours === null) return t("set.shiftLengthDay");
+  return hours === 1 ? t("set.shiftLengthHour") : t("set.shiftLengthHours", { hours });
+}
+
 export function BusinessForm({
   value,
   onSave,
@@ -61,6 +66,8 @@ export function BusinessForm({
     // Currency is locked to the single operating currency; the field below is read-only.
     defaultCurrency: OPERATING_CURRENCY,
     businessDayStartHour: value.businessDayStartHour,
+    shiftDurationHours: value.shiftDurationHours,
+    oneShiftPerDay: value.oneShiftPerDay,
     cashierDiscountLimitPercent: value.cashierDiscountLimitPercent,
     requireRefundApproval: value.requireRefundApproval,
   }));
@@ -112,6 +119,30 @@ export function BusinessForm({
         testIDPrefix="business-day-start"
       />
       <Body testID="business-day-start-hint">{t("set.businessDayStartHint")}</Body>
+      <SelectField
+        label={t("set.shiftLength")}
+        options={[null, ...Array.from({ length: 23 }, (_, index) => index + 1)].map((hours) => ({
+          value: String(hours ?? "day"),
+          label: shiftLengthLabel(t, hours),
+        }))}
+        selected={String(draft.shiftDurationHours ?? "day")}
+        onSelect={(v) => setDraft({ ...draft, shiftDurationHours: v === "day" ? null : Number(v) })}
+        testIDPrefix="business-shift-length"
+      />
+      <Body>{t("set.shiftLengthHint")}</Body>
+      <SelectField
+        label={t("set.shiftsPerDay")}
+        options={[
+          { value: "one", label: t("set.shiftsPerDayOne") },
+          { value: "many", label: t("set.shiftsPerDayMany") },
+        ]}
+        selected={draft.oneShiftPerDay ? "one" : "many"}
+        onSelect={(v) => setDraft({ ...draft, oneShiftPerDay: v === "one" })}
+        testIDPrefix="business-shifts-per-day"
+      />
+      <Body>
+        {t(draft.oneShiftPerDay ? "set.shiftsPerDayOneHint" : "set.shiftsPerDayManyHint")}
+      </Body>
       <SelectField
         label={t("set.discountLimit")}
         options={DISCOUNT_LIMITS.map((percent) => ({

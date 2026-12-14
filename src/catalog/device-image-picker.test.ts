@@ -8,6 +8,14 @@ vi.mock("expo-image-picker", () => ({
   UIImagePickerPreferredAssetRepresentationMode: { Compatible: "compatible" },
 }));
 
+const readFile = vi.fn();
+vi.mock("expo-file-system", () => ({
+  File: class {
+    constructor(readonly uri: string) {}
+    arrayBuffer = () => readFile(this.uri);
+  },
+}));
+
 import { contentTypeFor, deviceImagePicker, nativeImagePicker } from "./device-image-picker";
 import { UnsupportedImageError } from "./media";
 
@@ -28,6 +36,27 @@ describe("device image picker", () => {
   it("returns nothing when the gallery is cancelled", async () => {
     launchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
     await expect(nativeImagePicker()).resolves.toBeNull();
+  });
+
+  it("reads the chosen photo from its file, never through fetch", async () => {
+    // The path Expo Go gives on Android; fetch answers "File not found" for it.
+    const uri = "file:///data/cache/%2540owner%252Fcommerce-admin/ImagePicker/1.jpeg";
+    const photo = new Uint8Array([0xff, 0xd8, 0xff]).buffer;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    readFile.mockResolvedValue(photo);
+    launchImageLibraryAsync.mockResolvedValue({
+      canceled: false,
+      assets: [{ uri, mimeType: "image/jpeg", fileName: "IMG_1.jpg" }],
+    });
+    await expect(nativeImagePicker()).resolves.toEqual({
+      body: photo,
+      contentType: "image/jpeg",
+      fileName: "IMG_1.jpg",
+      previewUri: uri,
+    });
+    expect(readFile).toHaveBeenCalledWith(uri);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
   });
 
   it("raises UnsupportedImageError for a photo type the catalog does not accept", async () => {

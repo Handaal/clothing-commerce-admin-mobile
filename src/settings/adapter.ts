@@ -168,6 +168,8 @@ export function resolveSettingsAdapter(client: TenantCommerceClient): SettingsAd
             taxIdentifier: nullIfBlank(draft.taxIdentifier),
             defaultCurrency: draft.defaultCurrency,
             businessDayStartHour: draft.businessDayStartHour,
+            shiftDurationHours: draft.shiftDurationHours,
+            oneShiftPerDay: draft.oneShiftPerDay,
             cashierDiscountLimitPercent: draft.cashierDiscountLimitPercent,
             requireRefundApproval: draft.requireRefundApproval,
             idempotencyKey,
@@ -518,6 +520,8 @@ function mapBusiness(dto: SdkBusinessSettings): BusinessSettings {
     taxIdentifier: blankIfNull(dto.taxIdentifier),
     defaultCurrency: dto.defaultCurrency,
     businessDayStartHour: dto.businessDayStartHour ?? 0,
+    shiftDurationHours: dto.shiftDurationHours ?? null,
+    oneShiftPerDay: dto.oneShiftPerDay ?? false,
     cashierDiscountLimitPercent: dto.cashierDiscountLimitPercent ?? 100,
     requireRefundApproval: dto.requireRefundApproval ?? false,
   };

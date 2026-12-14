@@ -46,8 +46,10 @@ export const nativeImagePicker: ImagePicker = async () => {
   if (!asset) return null;
   const contentType = contentTypeFor(asset.mimeType, asset.fileName ?? asset.uri);
   if (!contentType) throw new UnsupportedImageError(asset.mimeType ?? null);
-  // React Native's fetch reads a local file:// URI into a Blob, which the signed-URL PUT accepts.
-  const body = await (await fetch(asset.uri)).blob();
+  // Read the file itself, not `fetch(asset.uri)`: Expo's fetch does not decode the path, so in Expo Go on
+  // Android (a folder named "%40owner%2Fapp") it answers "File not found" as if that were the photo.
+  const { File } = await import("expo-file-system");
+  const body = await new File(asset.uri).arrayBuffer();
   return {
     body,
     contentType,
