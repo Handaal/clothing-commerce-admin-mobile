@@ -14,6 +14,9 @@ const paymentMethodKey: Record<NonNullable<OrderCommerceDetails["payment"]>["met
     cash: "payMethod.cash",
     cash_on_delivery: "payMethod.cod",
     electronic: "payMethod.electronic",
+    card: "payMethod.card",
+    instapay: "payMethod.instapay",
+    wallet: "payMethod.wallet",
   };
 
 const paymentStatusKey: Record<NonNullable<OrderCommerceDetails["payment"]>["status"], MessageKey> =

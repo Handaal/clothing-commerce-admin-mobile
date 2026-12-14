@@ -26,6 +26,8 @@ export const business: BusinessSettings = {
   taxIdentifier: "TAX-1001",
   defaultCurrency: "EGP",
   businessDayStartHour: 0,
+  shiftDurationHours: null,
+  oneShiftPerDay: false,
   cashierDiscountLimitPercent: 100,
   requireRefundApproval: false,
 };

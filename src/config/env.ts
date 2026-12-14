@@ -22,7 +22,7 @@ export function getCommerceApiBaseUrl(): string {
 }
 
 /**
- * Optional public object-storage base (e.g. "https://<project>.supabase.co/storage/v1/object/public"),
+ * Optional address of the shop's photos (the API serves them, e.g. "https://api.example.com/media"),
  * used only to PREVIEW already-saved images such as the storefront hero. Unset → the editor shows the
  * stored path instead of a thumbnail. Same value as the Storefront's STOREFRONT_MEDIA_BASE_URL.
  */

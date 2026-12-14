@@ -14,7 +14,7 @@ The app is exclusively a management channel. Identity and UI visibility support 
 API performs authoritative authorization, tenant isolation, validation, and business rules.
 Sensitive actions should generally require connectivity.
 
-This repository has no POS flow, hardware integration, independent inventory, Supabase directory,
+This repository has no POS flow, hardware integration, independent inventory,
 database migration ownership, or privileged database credential. It never imports the Commerce API's
 source, schemas, or contracts, and never links to a sibling API checkout — it consumes the API only
 through the vendored, versioned SDK.

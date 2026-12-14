@@ -38,8 +38,8 @@ export interface PickedImage {
 export type ImagePicker = () => Promise<PickedImage | null>;
 
 /**
- * Raised when the API authorizes an upload intent but storage returned no signed `uploadUrl`. In local
- * development without Supabase Storage credentials this is the single, isolated environmental gap: the
+ * Raised when the API authorizes an upload intent but storage returned no signed `uploadUrl`. When the
+ * API has no public address configured (API_PUBLIC_URL) this is the single, isolated environmental gap: the
  * intent request itself succeeded, so authorization and the rest of the contract are proven — only the
  * live object-storage PUT cannot be exercised.
  */
