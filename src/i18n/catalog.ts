@@ -1170,7 +1170,7 @@ export const en = {
   "licence.title": "Licence",
   "licence.machineCode": "Machine code",
   "licence.machineHint":
-    "The code of the computer the system runs on. Send it to Shifted to get your activation key.",
+    "Each till computer has its own code, shown on its POS. Send it to Shifted to get that till's activation key.",
   "licence.notActivated": "Not activated",
   "licence.noEnd": "Active, no end date",
   "licence.endsOn": "Active until {date}",
@@ -1178,7 +1178,7 @@ export const en = {
   "licence.licensedToLabel": "Licensed to",
   "licence.gateTitle": "This shop is not activated",
   "licence.gateBody":
-    "Open the POS and enter the activation key there. Send the machine code below to Shifted to get it. Your data is safe.",
+    "Open the POS and enter the activation key there. The POS shows the code to send to Shifted. Your data is safe.",
   "licence.check": "Check again",
   "licence.soonTitle": "Licence ends in {days} day(s)",
   "licence.soonBody":
@@ -4417,7 +4417,7 @@ export const ar: Record<MessageKey, string> = {
   "licence.title": "الترخيص",
   "licence.machineCode": "رمز الجهاز",
   "licence.machineHint":
-    "رمز الجهاز الذي يعمل عليه النظام. أرسله إلى Shifted لتحصل على مفتاح التفعيل.",
+    "لكل جهاز نقطة بيع رمزه الخاص، ويظهر على نقطة البيع. أرسله إلى Shifted لتحصل على مفتاح تفعيل هذا الجهاز.",
   "licence.notActivated": "غير مفعّل",
   "licence.noEnd": "مفعّل، بدون تاريخ انتهاء",
   "licence.endsOn": "مفعّل حتى {date}",
@@ -4425,7 +4425,7 @@ export const ar: Record<MessageKey, string> = {
   "licence.licensedToLabel": "مرخّص لـ",
   "licence.gateTitle": "هذا المحل غير مفعّل",
   "licence.gateBody":
-    "افتح نقطة البيع وأدخل مفتاح التفعيل هناك. أرسل رمز الجهاز أدناه إلى Shifted للحصول عليه. بياناتك محفوظة.",
+    "افتح نقطة البيع وأدخل مفتاح التفعيل هناك. تعرض نقطة البيع الرمز الذي ترسله إلى Shifted. بياناتك محفوظة.",
   "licence.check": "تحقق مرة أخرى",
   "licence.soonTitle": "ينتهي الترخيص خلال {days} يوم",
   "licence.soonBody":

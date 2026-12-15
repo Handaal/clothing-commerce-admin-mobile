@@ -8,7 +8,7 @@ Expo / React Native management app for a business's authorized owners and manage
 owns all business rules, authorization, and persistence. This app uses the packed SDK; it is not
 a cashier/POS, shopping app, platform super-admin, or visual website layout builder.
 
-**Current baseline: 2026-12-14, SDK 0.81.0.**
+**Current baseline: 2026-12-15, SDK 0.82.0.**
 New collaborators: read the API repository's
 [hand-over guide](https://github.com/Handaal/clothing-commerce-api/blob/main/docs/platform/handover.md) first. [Current client work](docs/current-client-work.md) describes the recent UI,
 workflows, source locations, tests, and known issues. The API repository's
@@ -47,13 +47,13 @@ selects/revalidates the business, loads `getContext`, and supplies a stable tena
 No client visibility check replaces API authorization, and no server secret or direct database
 business-table access belongs in this repository.
 
-- SDK: `file:vendor/shifted-clothing-commerce-sdk-0.81.0.tgz`.
+- SDK: `file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz`.
 - The exact SHA-256 is frozen in `src/sdk-artifact.test.ts` and verified against the vendored file.
 - `src/sdk-artifact.test.ts` checks the pinned artifact. A standalone checkout installs without
   importing a sibling API source tree.
 
 ```powershell
-Get-FileHash vendor/shifted-clothing-commerce-sdk-0.81.0.tgz -Algorithm SHA256
+Get-FileHash vendor/shifted-clothing-commerce-sdk-0.82.0.tgz -Algorithm SHA256
 ```
 
 ## Configuration and startup
