@@ -1,6 +1,6 @@
 # Current mobile work — December 14, 2026
 
-This guide describes the SDK `0.81.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
+This guide describes the SDK `0.82.0` app (sections below are dated by the change that added them). [README](../README.md) is the startup and capability
 map; API-owned money, lifecycle, and reporting definitions remain in the API repository.
 All work is in Git (PR #29); nothing is released.
 

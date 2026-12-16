@@ -9,8 +9,9 @@ import { Body, InfoRow, Notice, PrimaryButton, Screen, Title } from "../ui/compo
 import { useAsync } from "../ui/useAsync";
 
 /**
- * Licensing on Admin Mobile (SDK 0.72). The key itself is entered on the POS (or in this app's first setup
- * step); here the owner sees the machine code, whether the shop is activated, and a notice near the end date.
+ * Licensing on Admin Mobile (SDK 0.72; per till since SDK 0.82, ADR-048). Keys are entered on each till's POS
+ * (or, once, in this app's first setup step); here the owner sees whether the shop is activated (any till has
+ * a good key), until when, and a notice near the end date. Phones never need a key of their own.
  */
 function useLicenceStatus() {
   const { getLicenseStatus } = useSession();
@@ -23,6 +24,8 @@ export function MachineCodeRow() {
   const { t } = useI18n();
   const licence = useLicenceStatus();
   const code = licence.state.status === "success" ? licence.state.data.machineCode : "…";
+  // ADR-048: the code belongs to a till; before any till has a key there is none to show here.
+  if (code === "") return <Body>{t("licence.machineHint")}</Body>;
   return (
     <>
       <Body>{t("licence.machineCode")}</Body>
@@ -51,11 +54,13 @@ export function NotActivatedScreen({
     <Screen>
       <Title>{t("licence.gateTitle")}</Title>
       <Body>{t("licence.gateBody")}</Body>
-      <InfoRow
-        label={t("licence.machineCode")}
-        value={status.machineCode}
-        testID="licence-gate-code"
-      />
+      {status.machineCode ? (
+        <InfoRow
+          label={t("licence.machineCode")}
+          value={status.machineCode}
+          testID="licence-gate-code"
+        />
+      ) : null}
       <PrimaryButton
         label={t("licence.check")}
         icon="refresh"
@@ -115,7 +120,9 @@ export function LicenceRows() {
       {status.licensedTo ? (
         <InfoRow label={t("licence.licensedToLabel")} value={status.licensedTo} />
       ) : null}
-      <InfoRow label={t("licence.machineCode")} value={status.machineCode} />
+      {status.machineCode ? (
+        <InfoRow label={t("licence.machineCode")} value={status.machineCode} />
+      ) : null}
     </>
   );
 }
