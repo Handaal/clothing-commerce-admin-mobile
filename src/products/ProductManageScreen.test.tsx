@@ -340,6 +340,89 @@ describe("ProductManageScreen", () => {
     expect(mocks.listProductMedia.mock.calls.length).toBeGreaterThanOrEqual(3); // refreshed after edits
   });
 
+  it("gives a photo one colour so the website shows it for that colour (SDK 0.85)", async () => {
+    const A = "c1000000-0000-4000-8000-00000000000a";
+    const CAMEL_L = "88888888-8888-4888-8888-888888888888";
+    mocks.getProduct.mockResolvedValue(
+      productDetail({
+        variants: [
+          {
+            id: VARIANT_A,
+            sku: "LS-001-BLACK-M",
+            displayName: "M / Black",
+            status: "active",
+            optionValues: [
+              { optionId: "o-size", valueId: "v-m" },
+              { optionId: "o-colour", valueId: "v-black" },
+            ],
+          },
+          {
+            id: CAMEL_L,
+            sku: "LS-001-CAMEL-L",
+            displayName: "L / Camel",
+            status: "active",
+            optionValues: [
+              { optionId: "o-size", valueId: "v-l" },
+              { optionId: "o-colour", valueId: "v-camel" },
+            ],
+          },
+        ],
+        options: [
+          {
+            id: "o-size",
+            name: "Size",
+            values: [
+              { id: "v-m", value: "M", position: 0 },
+              { id: "v-l", value: "L", position: 1 },
+            ],
+          },
+          {
+            id: "o-colour",
+            name: "Colour",
+            values: [
+              { id: "v-black", value: "Black", position: 0 },
+              { id: "v-camel", value: "Camel", position: 1 },
+            ],
+          },
+        ],
+      }),
+    );
+    mocks.listProductMedia.mockResolvedValue({
+      media: [
+        {
+          id: A,
+          variantId: null,
+          bucket: "product-media",
+          path: `t/p/${A}.jpg`,
+          altText: null,
+          position: 0,
+          isPrimary: true,
+        },
+      ],
+    });
+    mocks.updateProductMedia.mockResolvedValue({
+      mediaId: A,
+      isPrimary: true,
+      altText: null,
+      variantId: CAMEL_L,
+    });
+    renderScreen();
+    fireEvent.click(await screen.findByTestId("section-media"));
+    expect(await screen.findByTestId(`media-colour-${A}-all`)).toBeTruthy();
+    fireEvent.click(screen.getByTestId(`media-colour-${A}-Camel`));
+    await waitFor(() =>
+      expect(mocks.updateProductMedia).toHaveBeenCalledWith(
+        expect.objectContaining({ productId: PRODUCT_A, mediaId: A, variantId: CAMEL_L }),
+      ),
+    );
+    fireEvent.click(screen.getByTestId(`media-colour-${A}-all`));
+    await waitFor(() =>
+      expect(mocks.updateProductMedia).toHaveBeenLastCalledWith(
+        expect.objectContaining({ mediaId: A, variantId: null }),
+      ),
+    );
+  });
+
   it("runs the media flow: pick → signed upload → register", async () => {
     picker.mockResolvedValue(image);
     uploadFetch.mockResolvedValue({ ok: true, status: 200 });
@@ -444,6 +527,82 @@ describe("ProductManageScreen", () => {
             { name: "Colour", value: "Black" },
           ],
         }),
+      ),
+    );
+  });
+
+  it("adds a new colour in every size to the same product and names the old pieces' colour", async () => {
+    mocks.createVariant.mockResolvedValue(createVariantResponse());
+    mocks.setVariantPrice.mockResolvedValue(setVariantPriceResponse());
+    mocks.setVariantOptions.mockResolvedValue({});
+    mocks.getProduct.mockResolvedValue(
+      productDetail({
+        variants: [
+          {
+            id: VARIANT_A,
+            sku: "LS-001-M",
+            displayName: "M",
+            status: "active",
+            optionValues: [{ optionId: "o-size", valueId: "v-m" }],
+          },
+          {
+            id: "77777777-7777-4777-8777-777777777777",
+            sku: "LS-001-L",
+            displayName: "L",
+            status: "active",
+            optionValues: [{ optionId: "o-size", valueId: "v-l" }],
+          },
+        ],
+        options: [
+          {
+            id: "o-size",
+            name: "Size",
+            values: [
+              { id: "v-m", value: "M", position: 0 },
+              { id: "v-l", value: "L", position: 1 },
+            ],
+          },
+        ],
+        prices: [{ variantId: VARIANT_A, currency: "EGP", amountMinor: 95000 }],
+      }),
+    );
+    renderScreen();
+    fireEvent.click(await screen.findByTestId("section-variants"));
+    fireEvent.change(await screen.findByTestId("grid-existing-colour"), {
+      target: { value: "Black" },
+    });
+    fireEvent.change(screen.getByTestId("product-grid-colour"), { target: { value: "Navy" } });
+    fireEvent.click(screen.getByTestId("product-grid-colour-add"));
+    // The old pieces now sit under Black and are marked as added; Navy gets a box per size.
+    expect(screen.queryByTestId("product-grid-qty-Black-M")).toBeNull();
+    expect(screen.getByTestId("product-grid-qty-Navy-M")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("grid-save"));
+
+    await waitFor(() => expect(mocks.createVariant).toHaveBeenCalledTimes(2));
+    expect(mocks.setVariantOptions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productId: PRODUCT_A,
+        variantId: VARIANT_A,
+        options: [
+          { name: "Size", value: "M" },
+          { name: "Colour", value: "Black" },
+        ],
+      }),
+    );
+    expect(mocks.createVariant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productId: PRODUCT_A,
+        sku: "LS-001-NAVY-L",
+        displayName: "L / Navy",
+        options: [
+          { name: "Size", value: "L" },
+          { name: "Colour", value: "Navy" },
+        ],
+      }),
+    );
+    await waitFor(() =>
+      expect(mocks.setVariantPrice).toHaveBeenCalledWith(
+        expect.objectContaining({ currency: "EGP", amountMinor: 95000 }),
       ),
     );
   });

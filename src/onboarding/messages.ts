@@ -18,7 +18,7 @@ export const setupEnglish = {
   "signIn.back": "Back to sign in",
   "signIn.recoverTitle": "Choose a new password",
   "signIn.recoverBody":
-    "Use the recovery code you saved. If you don't have one, ask the owner to set a new password for you under Team.",
+    'Use the recovery code you saved. If you don\'t have one, ask the owner to set a new password for you under Team. An owner who lost the code too: on the shop\'s till, tap "Forgot your PIN?", then "I\'m the owner and lost my recovery code".',
   "signIn.recoveryCode": "Recovery code",
   "signIn.newPassword": "New password",
   "signIn.recover": "Save new password",
@@ -231,7 +231,7 @@ export const setupArabic: Record<keyof typeof setupEnglish, string> = {
   "signIn.back": "العودة إلى تسجيل الدخول",
   "signIn.recoverTitle": "اختر كلمة مرور جديدة",
   "signIn.recoverBody":
-    "استخدم رمز الاسترداد الذي حفظته. إن لم يكن لديك رمز، اطلب من المالك تعيين كلمة مرور جديدة لك من الفريق.",
+    "استخدم رمز الاسترداد الذي حفظته. إن لم يكن لديك رمز، اطلب من المالك تعيين كلمة مرور جديدة لك من الفريق. المالك الذي فقد الرمز أيضًا: على صندوق المتجر اضغط «نسيت الرمز السري؟» ثم «أنا المالك وفقدت رمز الاسترداد».",
   "signIn.recoveryCode": "رمز الاسترداد",
   "signIn.newPassword": "كلمة المرور الجديدة",
   "signIn.recover": "حفظ كلمة المرور الجديدة",

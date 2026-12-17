@@ -29,6 +29,7 @@ export type NewStockClient = Pick<
   | "createProduct"
   | "setProductStatus"
   | "createVariant"
+  | "setVariantOptions"
   | "setVariantPrice"
   | "setVariantCost"
   | "receiveInventory"
@@ -43,9 +44,22 @@ export interface NewStockVariant {
   label: string | null;
   sku: string;
   quantity: number;
+  /**
+   * The item's own options and name (colour × size grid, 2026-12-17). When set they are used as they are;
+   * when absent the item gets its size and the plan's single colour, as before.
+   */
+  options?: { name: string; value: string }[];
+  displayName?: string | null;
 }
 
 export interface NewStockPlan {
+  /**
+   * Add to this product instead of creating one (Add colours & sizes). Its name, brand, category and
+   * listing are left as they are.
+   */
+  productId?: string;
+  /** Items already in the shop that get a colour named for them before the new ones are added. */
+  recolour?: { variantId: string; options: { name: string; value: string }[] }[];
   brandId: string;
   name: string;
   styleCode?: string;
@@ -71,6 +85,7 @@ export interface NewStockProgress {
   >;
   categorized?: boolean;
   published?: boolean;
+  recoloured?: string[];
 }
 
 export type NewStockStep =
@@ -175,7 +190,12 @@ export async function runReceiveNewStock(args: {
     }
   }
 
-  // 1. Product (+ activate so it can be sold straight away, as the POS does).
+  // 1. Product (+ activate so it can be sold straight away, as the POS does). An existing product is
+  // used as it is.
+  if (plan.productId && !progress.productId) {
+    progress.productId = plan.productId;
+    progress.activated = true;
+  }
   if (!progress.productId) {
     const created = await step({ kind: "product" }, () =>
       client.createProduct({
@@ -199,6 +219,21 @@ export async function runReceiveNewStock(args: {
     progress.activated = true;
   }
 
+  // 1b. Pieces already in the shop get the colour named for them, so they sit under it on the website.
+  for (const old of plan.recolour ?? []) {
+    const recoloured = (progress.recoloured ??= []);
+    if (recoloured.includes(old.variantId)) continue;
+    await step({ kind: "variant", sku: old.variantId }, () =>
+      client.setVariantOptions({
+        idempotencyKey: keyFor(`recolour:${old.variantId}`),
+        productId,
+        variantId: old.variantId,
+        options: old.options,
+      }),
+    );
+    recoloured.push(old.variantId);
+  }
+
   const colour = plan.colour?.trim() ?? "";
   // 2. Each size: variant → price → cost → opening stock.
   for (const variant of plan.variants) {
@@ -212,15 +247,19 @@ export async function runReceiveNewStock(args: {
           // Each size MUST carry its option value: a variant without options gets the product's single
           // "default" option signature, so the second size would collide with the first (the API's
           // per-product unique option signature) and the whole add would fail. Same as the POS.
-          ...(variant.label || colour
-            ? {
-                displayName: [variant.label, colour].filter(Boolean).join(" / "),
-                options: [
-                  ...(variant.label ? [{ name: "Size", value: variant.label }] : []),
-                  ...(colour ? [{ name: "Colour", value: colour }] : []),
-                ],
-              }
-            : {}),
+          ...(variant.options
+            ? variant.options.length > 0
+              ? { displayName: variant.displayName ?? variant.sku, options: variant.options }
+              : {}
+            : variant.label || colour
+              ? {
+                  displayName: [variant.label, colour].filter(Boolean).join(" / "),
+                  options: [
+                    ...(variant.label ? [{ name: "Size", value: variant.label }] : []),
+                    ...(colour ? [{ name: "Colour", value: colour }] : []),
+                  ],
+                }
+              : {}),
         }),
       );
       done.variantId = created.variantId;

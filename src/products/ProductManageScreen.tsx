@@ -41,6 +41,7 @@ import { classifyCommerceError } from "../commerce/errors";
 import { getPublicMediaBaseUrl } from "../config/env";
 import { useI18n } from "../i18n";
 import { ArabicTextSection } from "../storefront/ArabicTextSection";
+import { colourChoices, type ColourChoice } from "../inventory/colour-size-grid";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "../inventory/idempotency";
 import { useSession } from "../session/SessionProvider";
 import { AppIcon, type AppIconName } from "../ui/Icon";
@@ -82,6 +83,7 @@ import {
   SwatchesForm,
   VariantOptionsForm,
 } from "./ProductOptionsSection";
+import { AddColoursSizesForm } from "./AddColoursSizesForm";
 import { ProductBrandForm } from "./ProductBrandForm";
 import { errorHeading, formatMoneyMinor, isRetryable } from "./display";
 import { Photo } from "../ui/Photo";
@@ -182,6 +184,7 @@ function variantOptionLabel(data: ProductDetailResponse, variantId: string): str
 }
 
 function ProductManage({
+  tenantId,
   productId,
   onBack,
   data,
@@ -342,7 +345,13 @@ function ProductManage({
       />
       {section === "variants" ? (
         <Surface style={productStyles.expandedSection}>
-          <VariantsSection client={client} data={data} generateKey={generateKey} reload={reload} />
+          <VariantsSection
+            tenantId={tenantId}
+            client={client}
+            data={data}
+            generateKey={generateKey}
+            reload={reload}
+          />
         </Surface>
       ) : null}
 
@@ -406,6 +415,7 @@ function ProductManage({
           <MediaSection
             client={client}
             productId={productId}
+            colours={colourChoices(data)}
             generateKey={generateKey}
             reload={reload}
             imagePicker={imagePicker}
@@ -694,11 +704,13 @@ function EditDetailsForm({
 // ---------------------------------------------------------------------------------------------------
 
 function VariantsSection({
+  tenantId,
   client,
   data,
   generateKey,
   reload,
 }: {
+  tenantId: string;
   client: TenantCommerceClient;
   data: ProductDetailResponse;
   generateKey: IdempotencyKeyFactory;
@@ -755,6 +767,15 @@ function VariantsSection({
           })}
         </View>
       )}
+      <Divider />
+      {/* Colours × sizes in one go (owner request 2026-12-17); the one-item form below stays for odd cases. */}
+      <AddColoursSizesForm
+        tenantId={tenantId}
+        client={client}
+        data={data}
+        generateKey={generateKey}
+        reload={reload}
+      />
       <Divider />
       <CreateVariantForm client={client} data={data} generateKey={generateKey} reload={reload} />
       <Divider />
@@ -985,9 +1006,13 @@ function SetPriceForm({
 // Media
 // ---------------------------------------------------------------------------------------------------
 
+const ALL_COLOURS = "all";
+
 interface PhotoRow {
   mediaId: string;
   isPrimary: boolean;
+  /** SDK 0.85: the item (so the colour) the photo shows; null = every colour. */
+  variantId?: string | null;
   previewUri?: string;
   altText?: string;
 }
@@ -995,6 +1020,7 @@ interface PhotoRow {
 function MediaSection({
   client,
   productId,
+  colours,
   generateKey,
   reload,
   imagePicker,
@@ -1002,6 +1028,8 @@ function MediaSection({
 }: {
   client: TenantCommerceClient;
   productId: string;
+  /** SDK 0.85: the product's colours; a photo can be given one (the website shows it for that colour). */
+  colours: readonly ColourChoice[];
   generateKey: IdempotencyKeyFactory;
   reload: () => void;
   imagePicker: ImagePicker;
@@ -1030,6 +1058,7 @@ function MediaSection({
         media.map((m) => ({
           mediaId: m.id,
           isPrimary: m.isPrimary,
+          variantId: m.variantId,
           ...(mediaBase ? { previewUri: `${mediaBase}/${m.bucket}/${m.path}` } : {}),
           ...(m.altText ? { altText: m.altText } : {}),
         })),
@@ -1179,6 +1208,33 @@ function MediaSection({
                     onChangeText={(v) => setDrafts((d) => ({ ...d, [media.mediaId]: v }))}
                     testID={`media-alt-${media.mediaId}`}
                   />
+                  {colours.length > 0 ? (
+                    <SelectField
+                      variant="chips"
+                      label={t("pm.photoColour")}
+                      testIDPrefix={`media-colour-${media.mediaId}`}
+                      options={[
+                        { value: ALL_COLOURS, label: t("pm.allColours") },
+                        ...colours.map((c) => ({ value: c.colour, label: c.colour })),
+                      ]}
+                      selected={
+                        colours.find(
+                          (c) => media.variantId && c.variantIds.includes(media.variantId),
+                        )?.colour ?? (media.variantId ? null : ALL_COLOURS)
+                      }
+                      onSelect={(value) => {
+                        const choice = colours.find((c) => c.colour === value);
+                        void runPhotoChange(() =>
+                          client.updateProductMedia({
+                            productId,
+                            mediaId: media.mediaId,
+                            variantId: choice?.variantIds[0] ?? null,
+                            idempotencyKey: generateKey(),
+                          }),
+                        );
+                      }}
+                    />
+                  ) : null}
                   {draft !== undefined && draft.trim() !== (media.altText ?? "") ? (
                     <TextButton
                       label={t("pm.saveDescription")}

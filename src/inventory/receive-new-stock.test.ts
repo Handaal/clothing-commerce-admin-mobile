@@ -44,6 +44,7 @@ function fakeClient() {
     })),
     adjustInventory: vi.fn(),
     transferInventory: vi.fn(),
+    setVariantOptions: vi.fn(async () => ({})),
     setProductCategories: vi.fn(async () => ({})),
     publishProduct: vi.fn(async () => ({})),
   };
@@ -128,6 +129,60 @@ describe("runReceiveNewStock", () => {
     );
     // A confirmed opening receipt leaves nothing to recover.
     expect(await journal.findRecoverable()).toEqual([]);
+  });
+
+  it("adds colour × size items to an existing product without creating, filing or listing it", async () => {
+    const client = fakeClient();
+    const journal = createInventoryJournal(createMemoryJournalStore(), OWNER, counter("key-"));
+    const result = await runReceiveNewStock({
+      client: client as unknown as NewStockClient,
+      journal,
+      plan: plan({
+        productId: "product-9",
+        recolour: [
+          {
+            variantId: "old-1",
+            options: [
+              { name: "Size", value: "M" },
+              { name: "Colour", value: "Black" },
+            ],
+          },
+        ],
+        variants: [
+          {
+            label: "M",
+            sku: "LS-NAVY-M",
+            quantity: 2,
+            displayName: "M / Navy",
+            options: [
+              { name: "Size", value: "M" },
+              { name: "Colour", value: "Navy" },
+            ],
+          },
+        ],
+        categoryId: null,
+      }),
+      progress: emptyProgress(),
+      keyFor: createStepKeys(counter("k-")),
+    });
+    expect(result.productId).toBe("product-9");
+    expect(client.createProduct).not.toHaveBeenCalled();
+    expect(client.setProductStatus).not.toHaveBeenCalled();
+    expect(client.setProductCategories).not.toHaveBeenCalled();
+    expect(client.setVariantOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ productId: "product-9", variantId: "old-1" }),
+    );
+    expect(client.createVariant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productId: "product-9",
+        displayName: "M / Navy",
+        options: [
+          { name: "Size", value: "M" },
+          { name: "Colour", value: "Navy" },
+        ],
+      }),
+    );
+    expect(client.receiveInventory).toHaveBeenCalledWith(expect.objectContaining({ quantity: 2 }));
   });
 
   it("resumes after a dropped connection without creating a duplicate item", async () => {
