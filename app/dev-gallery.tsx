@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 
 import { HomeToday } from "../src/home/HomeToday";
+import { cellKey } from "../src/inventory/colour-size-grid";
+import { ColourSizeGrid } from "../src/inventory/stock-form-parts";
 import { useI18n } from "../src/i18n";
 import { ReportsDashboardScreen } from "../src/reporting/ReportsDashboardScreen";
 import { dashboardReport, fakeReportingAdapter } from "../src/reporting/test-fixtures";
@@ -38,7 +40,7 @@ import { SwipeRow } from "../src/ui/SwipeRow";
 import { ThemeToggle } from "../src/ui/ThemeToggle";
 import { DateField, DateRangeField, DateTimeField } from "../src/ui/DatePicker";
 
-type Panel = "home" | "reports" | "search" | "parts" | "receipt" | "sitetext";
+type Panel = "home" | "reports" | "search" | "parts" | "receipt" | "sitetext" | "grid";
 
 /**
  * Development-only layout gallery (not reachable in production builds). Renders the owner-facing
@@ -144,6 +146,7 @@ function Gallery() {
         { value: "parts", label: "Parts" },
         { value: "receipt", label: "Receipt" },
         { value: "sitetext", label: "Site text" },
+        { value: "grid", label: "Colours" },
       ]}
       selected={panel}
       onSelect={setPanel}
@@ -178,6 +181,15 @@ function Gallery() {
           generateIdempotencyKey={() => "gallery"}
         />
       </View>
+    );
+  }
+  if (panel === "grid") {
+    return (
+      <ScrollScreen>
+        <LanguageToggle />
+        {tabs}
+        <GridSample />
+      </ScrollScreen>
     );
   }
   if (panel === "search") {
@@ -278,5 +290,22 @@ function PickerSamples() {
         testID="gallery-when"
       />
     </>
+  );
+}
+
+/** A jacket that already has Black M and L, with Navy being added (colour × size grid, 2026-12-17). */
+function GridSample() {
+  const [colours, setColours] = useState(["Black", "Navy"]);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  return (
+    <ColourSizeGrid
+      colours={colours}
+      onColoursChange={setColours}
+      lockedColours={["Black"]}
+      sizes={["M", "L", "XL"]}
+      quantities={quantities}
+      onQuantityChange={(key, value) => setQuantities((c) => ({ ...c, [key]: value }))}
+      existingCells={new Set([cellKey("Black", "M"), cellKey("Black", "L")])}
+    />
   );
 }

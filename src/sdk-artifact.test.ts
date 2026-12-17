@@ -6,15 +6,15 @@ import packageJson from "../package.json";
 const spec = packageJson.dependencies["@shifted/clothing-commerce-sdk"];
 
 describe("Commerce SDK artifact", () => {
-  it("reports version 0.82.0 at runtime", () => {
-    expect(SDK_VERSION).toBe("0.82.0");
+  it("reports version 0.85.0 at runtime", () => {
+    expect(SDK_VERSION).toBe("0.85.0");
   });
 
   it("is consumed from the repository's own relative vendored tarball", () => {
-    expect(spec).toBe("file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz");
+    expect(spec).toBe("file:vendor/shifted-clothing-commerce-sdk-0.85.0.tgz");
   });
 
-  it("matches the frozen SDK 0.82.0 artifact SHA256", () => {
+  it("matches the frozen SDK 0.85.0 artifact SHA256", () => {
     // Tests run on the repository's required Node 24. Resolve built-ins without adding Node ambient
     // types to the Expo application tsconfig.
     const { getBuiltinModule } = (
@@ -31,10 +31,10 @@ describe("Commerce SDK artifact", () => {
       };
     };
     const bytes = readFileSync(
-      new URL("../vendor/shifted-clothing-commerce-sdk-0.82.0.tgz", import.meta.url),
+      new URL("../vendor/shifted-clothing-commerce-sdk-0.85.0.tgz", import.meta.url),
     );
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-      "e9922fe6a5a8b7f09037a0d03300c3b350b11b1866a4528800578e126efcfa8f",
+      "f101f413661404de5083b4110296e591648c3e4fcb54a3ef132dfb1e949cefe0",
     );
   });
 

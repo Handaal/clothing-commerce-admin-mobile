@@ -1,6 +1,6 @@
 import type { MeContextResponse, TenantCommerceClient } from "@shifted/clothing-commerce-sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { classifyCommerceError } from "../commerce/errors";
 import { OPERATING_CURRENCY } from "../commerce/currency";
@@ -11,7 +11,6 @@ import { useSession } from "../session/SessionProvider";
 import {
   FormSection,
   Notice,
-  NumberField,
   PageHeader,
   PrimaryButton,
   ScrollScreen,
@@ -21,14 +20,12 @@ import {
   TextField,
   Toggle,
 } from "../ui/components";
-import { AppIcon } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
-import { radius, spacing, typography } from "../ui/theme";
+import { spacing } from "../ui/theme";
 import { createThemedStyles } from "../ui/useTheme";
 import { secureIdempotencyKey, type IdempotencyKeyFactory } from "./idempotency";
 import {
   APPAREL_SIZES,
-  buildVariants,
   createStepKeys,
   emptyProgress,
   NewStockStepError,
@@ -41,7 +38,8 @@ import {
 } from "./receive-new-stock";
 import { useInventoryJournal } from "./useInventoryJournal";
 import { describeInventoryWriteError } from "./write-errors";
-import { PressableScale } from "../ui/PressableScale";
+import { planGridVariants } from "./colour-size-grid";
+import { ColourSizeGrid, InlineAdd, SizeGroup } from "./stock-form-parts";
 
 export interface ReceiveNewStockScreenProps {
   currency?: string;
@@ -148,7 +146,8 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   // ── Item fields ─────────────────────────────────────────────────────────────────────────────────
   const [name, setName] = useState("");
   const [styleCode, setStyleCode] = useState("");
-  const [colour, setColour] = useState("");
+  // Colours of this one product (owner request 2026-12-17): each colour × size is one item under it.
+  const [colours, setColours] = useState<string[]>([]);
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [locationId, setLocationId] = useState<string | null>(
@@ -162,8 +161,8 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   const [apparel, setApparel] = useState<string[]>([...APPAREL_SIZES]);
   const [shoes, setShoes] = useState<string[]>([...SHOE_SIZES]);
   const [selected, setSelected] = useState<string[]>([]);
-  const [qty, setQty] = useState<Record<string, string>>({});
-  const [standardQty, setStandardQty] = useState("");
+  // Opening quantity per colour × size (see cellKey).
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [customSize, setCustomSize] = useState("");
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -182,7 +181,6 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
     setSelected((current) =>
       current.includes(size) ? current.filter((s) => s !== size) : [...current, size],
     );
-    setQty((current) => ({ ...current, [size]: current[size] ?? "1" }));
   }
 
   function addCustomSize() {
@@ -195,7 +193,6 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
       setApparel([...apparel, size]);
     }
     if (!selected.includes(size)) setSelected([...selected, size]);
-    setQty((current) => ({ ...current, [size]: current[size] ?? "1" }));
     setCustomSize("");
   }
 
@@ -204,15 +201,14 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
     () => [...apparel, ...shoes].filter((size) => selected.includes(size)),
     [apparel, shoes, selected],
   );
-  const parsedQty = (value: string | undefined) => {
-    const n = Number.parseInt(value ?? "", 10);
-    return Number.isFinite(n) && n > 0 ? n : 0;
-  };
-  const totalUnits =
-    orderedSizes.length > 0
-      ? orderedSizes.reduce((sum, size) => sum + parsedQty(qty[size]), 0)
-      : parsedQty(standardQty);
   const skuPreview = skuToken(styleCode) || skuToken(name) || "ITEM";
+  const planned = planGridVariants({
+    base: skuPreview,
+    colours,
+    sizes: orderedSizes,
+    quantities,
+  });
+  const totalUnits = planned.reduce((sum, variant) => sum + variant.quantity, 0);
 
   async function addBrand() {
     const label = newBrand.trim();
@@ -329,7 +325,6 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
     const costParsed = cost.trim() ? parseAmountToMinor(cost) : null;
     if (!priceParsed.ok) return;
 
-    const sizes = orderedSizes.map((size) => ({ size, quantity: parsedQty(qty[size]) }));
     setBusy(true);
     setFailure(null);
     try {
@@ -347,8 +342,13 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           priceMinor: priceParsed.amountMinor,
           costMinor: costParsed && costParsed.ok ? costParsed.amountMinor : null,
           inventoryLocationId: locationId ?? "",
-          variants: buildVariants(name, styleCode, sizes, parsedQty(standardQty), colour),
-          ...(colour.trim() ? { colour: colour.trim() } : {}),
+          variants: planned.map((variant) => ({
+            label: variant.size,
+            sku: variant.sku,
+            quantity: variant.quantity,
+            options: variant.options,
+            displayName: variant.displayName,
+          })),
           categoryId: subcategoryId || categoryId || null,
           publish,
         },
@@ -456,14 +456,6 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           hint={t("receive.skuHint", { sku: skuPreview })}
           testID="receive-style"
         />
-        <TextField
-          label={t("receive.colour")}
-          value={colour}
-          onChangeText={locked ? () => undefined : setColour}
-          placeholder={t("receive.colourExample")}
-          autoCapitalize="words"
-          testID="receive-colour"
-        />
         <SelectField
           label={t("receive.category")}
           options={categoryOptions}
@@ -565,32 +557,15 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
           />
         ) : null}
 
-        {orderedSizes.length > 0 ? (
-          <View style={styles.qtyList}>
-            {orderedSizes.map((size) => (
-              <View key={size} style={styles.qtyRow}>
-                <Text style={styles.qtySize}>{size}</Text>
-                <Stepper
-                  value={qty[size] ?? "0"}
-                  onChange={(value) => !locked && setQty((c) => ({ ...c, [size]: value }))}
-                  testID={`receive-qty-${size}`}
-                  label={t("receive.qtyFor", { size })}
-                />
-              </View>
-            ))}
-          </View>
-        ) : (
-          <NumberField
-            label={t("receive.standardQty")}
-            value={standardQty}
-            onChangeText={locked ? () => undefined : setStandardQty}
-            placeholder="0"
-            testID="receive-standard-qty"
-          />
-        )}
-        <Text testID="receive-total" style={styles.total}>
-          {t("receive.totalUnits", { count: totalUnits })}
-        </Text>
+        <ColourSizeGrid
+          colours={colours}
+          onColoursChange={setColours}
+          sizes={orderedSizes}
+          quantities={quantities}
+          onQuantityChange={(key, value) => setQuantities((c) => ({ ...c, [key]: value }))}
+          disabled={locked}
+          testID="receive-grid"
+        />
       </FormSection>
 
       <FormSection title={t("receive.sectionWhere")} icon="map-marker-outline">
@@ -633,216 +608,10 @@ export function ReceiveNewStockScreen(props: ReceiveNewStockScreenProps) {
   );
 }
 
-function SizeGroup({
-  title,
-  sizes,
-  selected,
-  onToggle,
-}: {
-  title: string;
-  sizes: string[];
-  selected: string[];
-  onToggle: (size: string) => void;
-}) {
-  const { styles } = useStyles();
-  return (
-    <View style={styles.sizeGroup}>
-      <Text style={styles.sizeGroupTitle}>{title}</Text>
-      <View style={styles.sizeGrid}>
-        {sizes.map((size) => {
-          const active = selected.includes(size);
-          return (
-            <PressableScale
-              key={size}
-              testID={`receive-size-${size}`}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: active }}
-              onPress={() => onToggle(size)}
-              style={({ pressed }) => [
-                styles.sizeChip,
-                active && styles.sizeChipActive,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={[styles.sizeChipText, active && styles.sizeChipTextActive]}>{size}</Text>
-            </PressableScale>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-function Stepper({
-  value,
-  onChange,
-  testID,
-  label,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  testID: string;
-  label: string;
-}) {
-  const { styles, colors } = useStyles();
-  const n = Number.parseInt(value, 10) || 0;
-  return (
-    <View style={styles.stepper}>
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel="−"
-        testID={`${testID}-minus`}
-        onPress={() => onChange(String(Math.max(0, n - 1)))}
-        style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}
-      >
-        <AppIcon name="minus" size={18} color={colors.brand} />
-      </PressableScale>
-      <TextInput
-        testID={testID}
-        accessibilityLabel={label}
-        value={value}
-        onChangeText={(text) => onChange(text.replace(/[^0-9]/g, ""))}
-        keyboardType="number-pad"
-        inputMode="numeric"
-        style={styles.stepperInput}
-      />
-      <PressableScale
-        accessibilityRole="button"
-        accessibilityLabel="+"
-        testID={`${testID}-plus`}
-        onPress={() => onChange(String(n + 1))}
-        style={({ pressed }) => [styles.stepperButton, pressed && styles.pressed]}
-      >
-        <AppIcon name="plus" size={18} color={colors.brand} />
-      </PressableScale>
-    </View>
-  );
-}
-
-function InlineAdd({
-  value,
-  onChange,
-  onAdd,
-  busy,
-  placeholder,
-  label,
-  testID,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  onAdd: () => void;
-  busy?: boolean;
-  placeholder: string;
-  label: string;
-  testID: string;
-}) {
-  const { styles, colors } = useStyles();
-  return (
-    <View style={styles.inlineAdd}>
-      <TextInput
-        testID={testID}
-        value={value}
-        onChangeText={onChange}
-        onSubmitEditing={onAdd}
-        placeholder={placeholder}
-        placeholderTextColor={colors.inkSubtle}
-        style={styles.inlineInput}
-      />
-      <PressableScale
-        testID={`${testID}-add`}
-        accessibilityRole="button"
-        disabled={busy || value.trim() === ""}
-        onPress={onAdd}
-        style={({ pressed }) => [
-          styles.inlineButton,
-          (busy || value.trim() === "") && styles.inlineButtonDisabled,
-          pressed && styles.pressed,
-        ]}
-      >
-        <AppIcon name="plus" size={16} color={colors.brand} />
-        <Text style={styles.inlineButtonText}>{label}</Text>
-      </PressableScale>
-    </View>
-  );
-}
-
 const useStyles = createThemedStyles((colors) => {
   const styles = StyleSheet.create({
     twoCol: { flexDirection: "row", gap: spacing.md },
     col: { flex: 1, minWidth: 0 },
-    sizeGroup: { gap: spacing.sm },
-    sizeGroupTitle: { color: colors.inkMuted, ...typography.label },
-    sizeGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-    sizeChip: {
-      minWidth: 48,
-      minHeight: 40,
-      alignItems: "center",
-      justifyContent: "center",
-      paddingHorizontal: spacing.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radius.md,
-      backgroundColor: colors.surfaceRaised,
-    },
-    sizeChipActive: { backgroundColor: colors.brand, borderColor: colors.brand },
-    sizeChipText: { color: colors.ink, ...typography.label },
-    sizeChipTextActive: { color: colors.onBrand },
-    qtyList: { gap: spacing.sm },
-    qtyRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    qtySize: { color: colors.ink, ...typography.cardTitle },
-    stepper: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
-    stepperButton: {
-      width: 40,
-      height: 40,
-      alignItems: "center",
-      justifyContent: "center",
-      borderRadius: radius.md,
-      backgroundColor: colors.brandSoft,
-    },
-    stepperInput: {
-      width: 56,
-      height: 40,
-      textAlign: "center",
-      borderWidth: 1,
-      borderColor: colors.borderStrong,
-      borderRadius: radius.md,
-      color: colors.ink,
-      backgroundColor: colors.surfaceRaised,
-      fontSize: 16,
-      fontWeight: "700",
-    },
-    total: { color: colors.inkMuted, ...typography.label },
-    inlineAdd: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-    inlineInput: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      borderWidth: 1,
-      borderColor: colors.border,
-      borderRadius: radius.md,
-      color: colors.ink,
-      backgroundColor: colors.surfaceRaised,
-      fontSize: 16,
-    },
-    inlineButton: {
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: spacing.md,
-      borderRadius: radius.md,
-      backgroundColor: colors.brandSoft,
-    },
-    inlineButtonDisabled: { opacity: 0.5 },
-    inlineButtonText: { color: colors.brand, ...typography.label },
-    pressed: { opacity: 0.8 },
   });
   return { colors, styles };
 });

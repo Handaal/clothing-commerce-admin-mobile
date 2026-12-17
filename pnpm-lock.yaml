@@ -21,8 +21,8 @@ importers:
         specifier: 12.0.1
         version: 12.0.1(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@shifted/clothing-commerce-sdk':
-        specifier: file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz
-        version: file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz
+        specifier: file:vendor/shifted-clothing-commerce-sdk-0.85.0.tgz
+        version: file:vendor/shifted-clothing-commerce-sdk-0.85.0.tgz
       '@shopify/flash-list':
         specifier: ~2.3.3
         version: 2.3.3(@babel/runtime@7.29.14)(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
@@ -1328,9 +1328,9 @@ packages:
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
 
-  '@shifted/clothing-commerce-sdk@file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz':
-    resolution: {integrity: sha512-eo6CpYiAtkh8nt2t2EW1HezU0PVsKsQ22xbA+HVebfPs9JwOqHAlXHybyPjb7oAMY+xkpQ+5p2z8d5ptb06q6g==, tarball: file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz}
-    version: 0.82.0
+  '@shifted/clothing-commerce-sdk@file:vendor/shifted-clothing-commerce-sdk-0.85.0.tgz':
+    resolution: {integrity: sha512-Nm/ZB/XkKJctbakfmvNM6UJowxKNhJu3oxM3h1Y1rrhsyTt0Xphsb1Y8xMo8l+OGXB7OTxTCnitUgGgnNv5tyw==, tarball: file:vendor/shifted-clothing-commerce-sdk-0.85.0.tgz}
+    version: 0.85.0
 
   '@shopify/flash-list@2.3.3':
     resolution: {integrity: sha512-77MXV5YKMo3B3XZtgNXBaELZVQOE0bDcQxH4D/qf0i3o6YkZWBoHeR0CkFXZBdyoZqgvsUe3kkr0qhQE9lVqtg==}
@@ -5187,7 +5187,7 @@ snapshots:
 
   '@rolldown/pluginutils@1.1.1': {}
 
-  '@shifted/clothing-commerce-sdk@file:vendor/shifted-clothing-commerce-sdk-0.82.0.tgz':
+  '@shifted/clothing-commerce-sdk@file:vendor/shifted-clothing-commerce-sdk-0.85.0.tgz':
     dependencies:
       zod: 4.4.3
 
